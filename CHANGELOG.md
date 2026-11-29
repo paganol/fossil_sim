@@ -8,15 +8,29 @@ tagged releases.
 
 Changes on `main` that are not in a release yet.
 
-- With cosine band edges (`instrument.band_edge_fraction` > 0) the spectrum
+- Band edges set by their width in GHz: `instrument.band_edge_width_ghz`
+  replaces `instrument.band_edge_fraction` (a config with the old key is
+  refused with a message naming the new one). Each cosine edge is
+  `band_edge_width_ghz` wide at every band limit and at the dichroic split,
+  below twice `band_min_ghz`; 0 is still top-hat, the baseline. What matters
+  is the width against the 15 GHz resolution: a fixed fraction gave 3, 20 and
+  200 GHz edges at 30, 200 and 2000 GHz, the lower ones ringing like top-hat
+  edges. `DetectorUnit.transmission`, `support_ghz` and
+  `transmission_breaks_ghz` take the width in GHz, and the solver argument of
+  the previous entry is `band_edge_width_ghz`.
+  **Changed results:** configs with cosine edges must be rewritten
+  (`band_edge_fraction = 0.1` has no exact equivalent).
+
+- With cosine band edges (`instrument.band_edge_width_ghz` > 0) the spectrum
   fit of each DU takes the cosines of every bin whose cell meets the support
   of the transmission, not only the band bins, and keeps the band rows (new
-  `fossil_sim.ifg.fit_frequencies_ghz`, `band_edge_fraction` argument of
+  `fossil_sim.ifg.fit_frequencies_ghz`, `band_edge_width_ghz` argument of
   `differential_spectrum_solver`, `differential_spectra` and
   `differential_spectrum`). The signal the DU transmits beyond its band
-  (up to 2100 GHz for HF at 0.1) no longer spreads over the band as a
+  (by half an edge width) no longer spreads over the band as a
   (−1)^k ripple: on a dust spectrum the mid-band error of the HF bins falls
-  from 9 × 10⁻⁴ to 7 × 10⁻⁵ of the largest bin, with the same noise.
+  from 9 × 10⁻⁴ to 7 × 10⁻⁵ of the largest bin (200 GHz edge at 2000 GHz),
+  with the same noise.
   **Changed results:** IFG-domain runs with cosine edges. Top-hat bands
   (the baseline) are unchanged.
 

@@ -145,8 +145,8 @@ class InstrumentConfig:
     band_max_ghz: float
     dichroic_split_ghz: float
     beam_fwhm_deg: float
-    # width of the cosine band edges / edge frequency, 0 = top-hat (IFG domain only)
-    band_edge_fraction: float = 0.0
+    # width in GHz of each cosine band edge, 0 = top-hat (IFG domain only)
+    band_edge_width_ghz: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -363,6 +363,11 @@ def _build(cls, values: dict):
 
 def config_from_dict(values: dict, source_path: str | None = None) -> Config:
     """Build a validated :class:`Config` from a nested dict (as read from TOML)."""
+    if "band_edge_fraction" in values.get("instrument", {}):
+        raise ValueError(
+            "instrument.band_edge_fraction was replaced by band_edge_width_ghz, "
+            "the width in GHz of each cosine band edge"
+        )
     sections = {
         f.name: _build(f.type, values.get(f.name, {}))
         for f in fields(Config)
@@ -614,9 +619,9 @@ def _validate_generation_grid(config: Config, opd_step_m: float) -> None:
                 "ifg.generation_freq_max_ghz must be >= instrument.freq_max_ghz"
             )
         if cubic:
-            f = inst.band_edge_fraction
+            w = inst.band_edge_width_ghz
             k_lo, k_hi = cubic_stencil_range(
-                inst.band_min_ghz * (1 - f / 2), inst.band_max_ghz * (1 + f / 2), step
+                inst.band_min_ghz - w / 2, inst.band_max_ghz + w / 2, step
             )
             # grid points at or beyond both ends of the transmitted band (one
             # more on each side when available, for a centred stencil)
@@ -632,15 +637,16 @@ def _validate_generation_grid(config: Config, opd_step_m: float) -> None:
                 "ifg.generation_freq_max_ghz above the Nyquist frequency of the "
                 "OPD sampling, c / (2 OPD step)"
             )
-    if not ifg.simulate and (step is not None or inst.band_edge_fraction > 0):
+    if not ifg.simulate and (step is not None or inst.band_edge_width_ghz > 0):
         warnings.warn(
-            "ifg.generation_freq_* and instrument.band_edge_fraction act only in "
+            "ifg.generation_freq_* and instrument.band_edge_width_ghz act only in "
             "the IFG domain (ifg.simulate = true): ignored in the spectral domain",
             stacklevel=3,
         )
-    f = inst.band_edge_fraction
+    w = inst.band_edge_width_ghz
     lo, split, hi = inst.band_min_ghz, inst.dichroic_split_ghz, inst.band_max_ghz
-    if f < 0 or f * (lo + split) / 2 > split - lo or f * (split + hi) / 2 > hi - split:
+    if not w >= 0 or w / 2 >= lo or w > split - lo or w > hi - split:
         raise ValueError(
-            "instrument.band_edge_fraction must be >= 0, with non-overlapping edges"
+            "instrument.band_edge_width_ghz must be >= 0, below 2 band_min_ghz "
+            "(transmission above 0 GHz), with non-overlapping edges"
         )

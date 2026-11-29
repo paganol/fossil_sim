@@ -168,7 +168,7 @@ def coulon_reference_config(config):
             freq_min_ghz=50.0,
             band_min_ghz=50.0,
             dichroic_split_ghz=300.0,
-            band_edge_fraction=0.0,
+            band_edge_width_ghz=0.0,
         ),
         sky=replace(
             config.sky,

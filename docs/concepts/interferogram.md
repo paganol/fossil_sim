@@ -135,7 +135,7 @@ before the projection, to be recomputed):
   $7\times10^{-4} \to 2\times10^{-5}$ MJy/sr at 1500 GHz) and 3–5 times in
   the 1995 GHz bin (0.15 → 0.03–0.05 MJy/sr); the 1980 GHz bin stays at
   0.05 MJy/sr, its wider line shape now catching the 2000 GHz step.
-- **Sky change, cosine edges** (`band_edge_fraction = 0.1`). Already small
+- **Sky change, cosine edges** (former `band_edge_fraction = 0.1`: edges of 3, 20 and 200 GHz). Already small
   ($\le 4\times10^{-3}$ MJy/sr), and apodization leaves it unchanged except
   next to the dichroic (195–210 GHz, about 3 times lower).
 - **Unmodulated leakage in one DU.** The even part of the sky change grows
@@ -260,7 +260,7 @@ of every IFG is their combination with the interpolated amplitudes
 ({func}`fossil_sim.ifg.du_interferograms_low_rank`): a cost per sample
 proportional to $K \approx 87$ instead of the about 640 band frequencies, with
 no approximation beyond the factorization. Measured with cosine edges
-(`band_edge_fraction = 0.1`) and noise on the 690-frequency grid: a cycle on a
+(former `band_edge_fraction = 0.1`: edges of 3, 20 and 200 GHz) and noise on the 690-frequency grid: a cycle on a
 single rank went from 63 s to 44 s with the low-rank synthesis, then to 17 s
 with the basis IFGs; the full-mission run on 48 ranks from 32 min to 24 min,
 then to 10 min (peak 7.9 → 5.8 GB per rank), maps equal to
@@ -277,10 +277,17 @@ offset, smooth, is interpolated with the sky.
 The band mask $w$ becomes a transmission with cosine edges
 ({meth}`fossil_sim.instrument.DetectorUnit.transmission`): at each edge $e$
 (band limits and dichroic split) it varies as $\tfrac12(1 + \sin\pi t)$,
-$t = (\nu - e) / (f e)$, over $|t| \le \tfrac12$, with $f$ =
-`instrument.band_edge_fraction` (0 = top-hat, the baseline; 0.1 is a
-placeholder until the filter specifications). The two DUs of an output share
-the dichroic edge and sum to 1. Band edges and the generation grid act only in
+$t = (\nu - e) / w$, over $|t| \le \tfrac12$, with $w$ =
+`instrument.band_edge_width_ghz` the same width in GHz at every edge (0 =
+top-hat, the baseline; e.g. 30 GHz, a placeholder until the filter
+specifications; below $2\,\nu_\mathrm{min}$ so the transmission stays above
+0 GHz). The two DUs of an output share the dichroic edge and sum to 1.
+The width is in GHz, not a fraction of the edge frequency, because what
+matters is the width against the resolution $c/2x_\mathrm{max}$ (15 GHz):
+a transition narrower than about two bins rings like a top-hat. A fixed
+fraction gave edges far too sharp at the bottom and very wide at the top
+(10 %: 3, 20 and 200 GHz at 30, 200 and 2000 GHz), so the LF DU gained
+almost nothing from it. Band edges and the generation grid act only in
 the IFG domain; the spectral domain keeps one value per bin and top-hat bands.
 
 The size of these effects, measured on the Isotropic backgrounds alone (no
@@ -294,20 +301,19 @@ relative to the largest value of each bin:
   to 1.5 THz and about $10^{-2}$ on the Wien tail of the CMB near 1.9 THz. The
   bin at 1995 GHz, cut by the top-hat at 2000 GHz, loses about 20 % of its
   power;
-- cosine edges ($f$ = 0.1) instead of top-hat: up to 3 % on the bins next to
+- cosine edges (former `band_edge_fraction = 0.1`: edges of 3, 20 and 200 GHz) instead of top-hat: up to 3 % on the bins next to
   the 2000 GHz edge, and on every other bin, through the unapodized least
   squares, $2\times10^{-5}$–$4\times10^{-3}$, decreasing away from the edges
   ($5\times10^{-4}$ MJy/sr at 1 THz). Measured with the band-only fit basis,
   before the fit basis was widened to the transmission support (below).
 
-With cosine edges the DU transmits beyond its band (the HF DU up to
-2100 GHz, the LF DU up to 210 GHz). With a fit basis of the band bins only,
+With cosine edges the DU transmits beyond its band, by half an edge width. With a fit basis of the band bins only,
 that signal has no cosine of its own and the least squares spreads it over
 the band as a $(-1)^k$ ripple; the fit basis therefore covers every bin whose
 cell meets the support of the transmission
 ({func}`fossil_sim.ifg.fit_frequencies_ghz`, step 5 below), and only the band
 bins are kept. On a dust spectrum through the HF DU (cubic quadrature,
-15 GHz grid, no noise), the error at mid band (650–1550 GHz), relative to the
+15 GHz grid, no noise, former `band_edge_fraction = 0.1`: edges of 3, 20 and 200 GHz), the error at mid band (650–1550 GHz), relative to the
 largest bin, falls from $9\times10^{-4}$ to $7\times10^{-5}$, and on the last bin
 from $9\times10^{-4}$ to $1.4\times10^{-4}$, with the same noise to $10^{-3}$.
 Extending the basis further (or to all the cosines up to Nyquist, a full
@@ -384,7 +390,7 @@ interpolated windows.
 Smooth band edges remove most of it. On the 3 GHz generation grid (midpoint
 sum), the same
 IFGs give 0.20 MJy/sr at 1995 GHz with top-hat bands and 0.0003 MJy/sr with
-cosine edges (`band_edge_fraction = 0.1`); with cosine edges only about
+cosine edges (former `band_edge_fraction = 0.1`: edges of 3, 20 and 200 GHz); with cosine edges only about
 0.005 MJy/sr remains, spread over the transition (1900–2100 GHz), and the
 bins inside the band improve 10–60 times. The full-mission maps confirm it
 (baseline with photon noise, nside 64, rms over the sky of the difference

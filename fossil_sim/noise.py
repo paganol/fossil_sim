@@ -91,7 +91,7 @@ def optical_loading_w_hz(
         nc.optics_emissivity, nc.optics_temperature_k, strict=True
     ):
         radiance = radiance + emissivity * blackbody_mjy_sr(freq_ghz, temperature)
-    transmission = du.transmission(freq_ghz, config.instrument.band_edge_fraction)
+    transmission = du.transmission(freq_ghz, config.instrument.band_edge_width_ghz)
     return (
         nc.modulation_efficiency
         * nc.absorptivity
@@ -109,9 +109,8 @@ def photon_nep_w_sqrt_hz(config: Config, du: DetectorUnit) -> float:
     NEP² = ∫ [2 h ν P_ν + 2 P_ν² / N(ν)] dν over the DU band, shot and wave
     noise, with N = AΩ ν² / c² modes and P_ν from :func:`optical_loading_w_hz`.
     """
-    edge = 1 + config.instrument.band_edge_fraction / 2
     freq_ghz = np.arange(
-        du.band_min_ghz / edge, du.band_max_ghz * edge, PHOTON_NEP_STEP_GHZ
+        *du.support_ghz(config.instrument.band_edge_width_ghz), PHOTON_NEP_STEP_GHZ
     )
     power = optical_loading_w_hz(config, du, freq_ghz)
     freq_hz = freq_ghz * 1e9
@@ -355,7 +354,7 @@ def ifg_solvers(
             freq_step_ghz=config.instrument.freq_step_ghz,
             apodization=config.ifg.apodization,
             kaiser_beta=config.ifg.kaiser_beta,
-            band_edge_fraction=config.instrument.band_edge_fraction,
+            band_edge_width_ghz=config.instrument.band_edge_width_ghz,
         )
         for du in dus
     }

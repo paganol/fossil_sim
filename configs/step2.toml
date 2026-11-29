@@ -77,10 +77,10 @@ band_max_ghz = 2000.0                     # M8 proposal §2.1
 dichroic_split_ghz = 300.0                # arXiv:2609.17618 §4.3, Step2 Table 4.1;
                                           # Step2 had 300 GHz
 beam_fwhm_deg = 1.6                       # Step2
-band_edge_fraction = 0.0                  # TBD — top-hat bands; > 0: cosine edges of width
-                                          # fraction × edge frequency at band_min,
-                                          # dichroic_split and band_max (e.g. 0.1, placeholder
-                                          # until the filter specifications); IFG domain only
+band_edge_width_ghz = 0.0                 # TBD — top-hat bands; > 0: cosine edges this wide
+                                          # (GHz) at band_min, dichroic_split and band_max
+                                          # (e.g. 30, placeholder until the filter
+                                          # specifications; < 2 band_min); IFG domain only
                                           # (docs: Interferogram)
 
 [sky]

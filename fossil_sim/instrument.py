@@ -31,35 +31,36 @@ class DetectorUnit:
         """Ideal top-hat band: True where ``band_min_ghz <= ν < band_max_ghz``."""
         return (freq_ghz >= self.band_min_ghz) & (freq_ghz < self.band_max_ghz)
 
-    def transmission(self, freq_ghz: np.ndarray, edge_fraction: float) -> np.ndarray:
+    def transmission(self, freq_ghz: np.ndarray, edge_width_ghz: float) -> np.ndarray:
         """Band transmission in [0, 1], with cosine edges.
 
         Each edge at frequency e rises (or falls) as ½ (1 + sin(π t)),
-        t = (ν − e) / (``edge_fraction`` × e), over |t| <= ½, so the
-        transmission is ½ at e. The two DUs of an output share the dichroic
-        edge and sum to 1. ``edge_fraction = 0`` gives :meth:`band_mask`.
+        t = (ν − e) / ``edge_width_ghz``, over |t| <= ½: the same width in GHz
+        at every edge, the transmission ½ at e. The two DUs of an output share
+        the dichroic edge and sum to 1. ``edge_width_ghz = 0`` gives
+        :meth:`band_mask`.
         """
         freq_ghz = np.asarray(freq_ghz, dtype=float)
-        if edge_fraction == 0:
+        if edge_width_ghz == 0:
             return self.band_mask(freq_ghz).astype(float)
-        return _edge(freq_ghz, self.band_min_ghz, edge_fraction) * _edge(
-            -freq_ghz, -self.band_max_ghz, edge_fraction
+        return _edge(freq_ghz, self.band_min_ghz, edge_width_ghz) * _edge(
+            -freq_ghz, -self.band_max_ghz, edge_width_ghz
         )
 
-    def support_ghz(self, edge_fraction: float) -> tuple[float, float]:
+    def support_ghz(self, edge_width_ghz: float) -> tuple[float, float]:
         """Frequencies between which :meth:`transmission` can be non-zero."""
         return (
-            self.band_min_ghz * (1 - edge_fraction / 2),
-            self.band_max_ghz * (1 + edge_fraction / 2),
+            self.band_min_ghz - edge_width_ghz / 2,
+            self.band_max_ghz + edge_width_ghz / 2,
         )
 
-    def transmission_breaks_ghz(self, edge_fraction: float) -> np.ndarray:
+    def transmission_breaks_ghz(self, edge_width_ghz: float) -> np.ndarray:
         """Frequencies where :meth:`transmission` is not smooth (edge ends)."""
-        if edge_fraction == 0:
+        if edge_width_ghz == 0:
             return np.array([self.band_min_ghz, self.band_max_ghz])
         return np.array(
             [
-                edge * (1 + sign * edge_fraction / 2)
+                edge + sign * edge_width_ghz / 2
                 for edge in (self.band_min_ghz, self.band_max_ghz)
                 for sign in (-1, 1)
             ]
@@ -82,9 +83,9 @@ def frequency_grid_ghz(config: InstrumentConfig) -> np.ndarray:
     return config.freq_min_ghz + config.freq_step_ghz * np.arange(n_bins)
 
 
-def _edge(freq_ghz: np.ndarray, edge_ghz: float, fraction: float) -> np.ndarray:
+def _edge(freq_ghz: np.ndarray, edge_ghz: float, width_ghz: float) -> np.ndarray:
     """Rising cosine edge at ``edge_ghz`` (pass negated values for a falling one)."""
-    t = (freq_ghz - edge_ghz) / (fraction * abs(edge_ghz))
+    t = (freq_ghz - edge_ghz) / width_ghz
     return 0.5 * (1.0 + np.sin(np.pi * np.clip(t, -0.5, 0.5)))
 
 
@@ -121,11 +122,11 @@ def generation_mask(
     support of the transmission, one beyond each end of the transmitted band
     where the grid has it.
     """
-    fraction = config.instrument.band_edge_fraction
+    width_ghz = config.instrument.band_edge_width_ghz
     if not uses_cubic_quadrature(config.ifg):
-        return du.transmission(freq_ghz, fraction) > 0
+        return du.transmission(freq_ghz, width_ghz) > 0
     step = config.ifg.generation_freq_step_ghz
-    k_lo, k_hi = cubic_stencil_range(*du.support_ghz(fraction), step)
+    k_lo, k_hi = cubic_stencil_range(*du.support_ghz(width_ghz), step)
     k = np.round(np.asarray(freq_ghz) / step)
     return (k >= k_lo) & (k <= k_hi)  # clipped to the grid (k >= 1, <= max)
 

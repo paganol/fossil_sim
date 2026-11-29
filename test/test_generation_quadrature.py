@@ -23,13 +23,13 @@ from fossil_sim.spectra import blackbody_mjy_sr
 MAX_GHZ = 3825.0
 
 
-def quadrature_config(config, quadrature, step, edge_fraction=0.0, **response):
+def quadrature_config(config, quadrature, step, edge_width_ghz=0.0, **response):
     return replace(
         config,
         static_sky=replace(config.static_sky, models=()),
         zodi=replace(config.zodi, enabled=False),
         noise=replace(config.noise, enabled=False),
-        instrument=replace(config.instrument, band_edge_fraction=edge_fraction),
+        instrument=replace(config.instrument, band_edge_width_ghz=edge_width_ghz),
         response=replace(config.response, **response),
         ifg=replace(
             config.ifg,
@@ -55,8 +55,8 @@ def exact_integrals(cfg, model, du, spectrum):
     Independent of the quadrature under test: no grid, panels of 0.25 GHz
     bounded by the edge ends and the gain steps.
     """
-    fraction = cfg.instrument.band_edge_fraction
-    lo, hi = du.support_ghz(fraction)
+    width_ghz = cfg.instrument.band_edge_width_ghz
+    lo, hi = du.support_ghz(width_ghz)
     bins = model.freq_ghz[du.band_mask(model.freq_ghz)]
     boundaries = (bins[1:] + bins[:-1]) / 2
     cuts = np.unique(
@@ -64,7 +64,7 @@ def exact_integrals(cfg, model, du, spectrum):
             [
                 np.arange(lo, hi, 0.25),
                 [hi],
-                du.transmission_breaks_ghz(fraction),
+                du.transmission_breaks_ghz(width_ghz),
                 boundaries,
             ]
         )
@@ -76,7 +76,7 @@ def exact_integrals(cfg, model, du, spectrum):
     gain = model.response.gain[du.name][np.searchsorted(boundaries, nu)]
     w = (
         (half[:, None] * wg).ravel()
-        * du.transmission(nu, fraction)
+        * du.transmission(nu, width_ghz)
         * gain
         * spectrum(nu)
     )
@@ -84,10 +84,10 @@ def exact_integrals(cfg, model, du, spectrum):
 
 
 def test_midpoint_weights_are_the_sum(config):
-    cfg = quadrature_config(config, "midpoint", 5.0, edge_fraction=0.1, gain_rms=0.05)
+    cfg = quadrature_config(config, "midpoint", 5.0, edge_width_ghz=30.0, gain_rms=0.05)
     model, du, weights = du_weights(cfg)
     grid = model.sky_freq_ghz
-    t = du.transmission(grid, 0.1)
+    t = du.transmission(grid, 30.0)
     f = 5.0 * t[t > 0] * model.ifg_response.gain[du.name]
     np.testing.assert_allclose(weights.unmodulated, f, rtol=1e-15)
     np.testing.assert_allclose(
@@ -100,12 +100,12 @@ def test_midpoint_weights_are_the_sum(config):
     np.testing.assert_array_equal(default.modulated, weights.modulated)
 
 
-@pytest.mark.parametrize("edge_fraction", [0.0, 0.1])
-def test_cubic_weights_are_exact_for_cubic_spectra(config, edge_fraction):
+@pytest.mark.parametrize("edge_width_ghz", [0.0, 30.0])
+def test_cubic_weights_are_exact_for_cubic_spectra(config, edge_width_ghz):
     """Cubic interpolation is exact on a cubic, so only rounding remains,
     whatever the edges and with a gain that steps between the bins."""
     cfg = quadrature_config(
-        config, "cubic", 15.0, edge_fraction=edge_fraction, gain_rms=0.05
+        config, "cubic", 15.0, edge_width_ghz=edge_width_ghz, gain_rms=0.05
     )
     model, du, weights = du_weights(cfg)
 
@@ -123,9 +123,9 @@ def test_cubic_weights_are_exact_for_cubic_spectra(config, edge_fraction):
     )
 
 
-def fitted_error(config, quadrature, step, spectrum, edge_fraction=0.0):
+def fitted_error(config, quadrature, step, spectrum, edge_width_ghz=0.0):
     """Max error on the fitted HF bins of S through the quadrature, relative to max S."""
-    cfg = quadrature_config(config, quadrature, step, edge_fraction=edge_fraction)
+    cfg = quadrature_config(config, quadrature, step, edge_width_ghz=edge_width_ghz)
     model, du, weights = du_weights(cfg)
     solver = differential_spectrum_solver(model.freq_ghz, du, model.opd_m)
     nodes = model.sky_freq_ghz[weights.band]
@@ -170,13 +170,13 @@ def test_cubic_is_the_default_and_needs_a_generation_grid(config):
 
 
 def test_cubic_generation_grid(config):
-    cfg = quadrature_config(config, "cubic", 15.0, edge_fraction=0.1)
+    cfg = quadrature_config(config, "cubic", 15.0, edge_width_ghz=30.0)
     grid = generation_frequency_grid_ghz(cfg)
     np.testing.assert_allclose(np.diff(grid), 15.0)
     inst = cfg.instrument
-    hi = inst.band_max_ghz * 1.05
+    hi = inst.band_max_ghz + 15.0
     # one point beyond the top of the transmitted band, not two; at the
-    # bottom (28.5 GHz) the grid stops at 15 GHz (one-sided stencil)
+    # bottom (15 GHz) the grid stops there (one-sided stencil)
     assert grid[-1] - 15.0 <= hi + 15.0 < grid[-1] + 15.0
     assert grid[0] == 15.0
     for du in detector_units(inst):
@@ -240,7 +240,9 @@ def test_cubic_simulation_converges(config, orbit, table):
     }
 
     def estimate(quadrature, step):
-        cfg = quadrature_config(config, quadrature, step, edge_fraction=0.1, **response)
+        cfg = quadrature_config(
+            config, quadrature, step, edge_width_ghz=30.0, **response
+        )
         return SignalModel(cfg, orbit).compute(table)[1]
 
     reference = estimate("cubic", 5.0)
