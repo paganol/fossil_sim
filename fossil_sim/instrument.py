@@ -9,7 +9,12 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .config import Config, InstrumentConfig
+from .config import (
+    Config,
+    InstrumentConfig,
+    cubic_stencil_range,
+    uses_cubic_quadrature,
+)
 
 # Tolerance, in bins, on (max - min) / step when counting the grid bins
 GRID_TOLERANCE = 1e-9
@@ -41,6 +46,25 @@ class DetectorUnit:
             -freq_ghz, -self.band_max_ghz, edge_fraction
         )
 
+    def support_ghz(self, edge_fraction: float) -> tuple[float, float]:
+        """Frequencies between which :meth:`transmission` can be non-zero."""
+        return (
+            self.band_min_ghz * (1 - edge_fraction / 2),
+            self.band_max_ghz * (1 + edge_fraction / 2),
+        )
+
+    def transmission_breaks_ghz(self, edge_fraction: float) -> np.ndarray:
+        """Frequencies where :meth:`transmission` is not smooth (edge ends)."""
+        if edge_fraction == 0:
+            return np.array([self.band_min_ghz, self.band_max_ghz])
+        return np.array(
+            [
+                edge * (1 + sign * edge_fraction / 2)
+                for edge in (self.band_min_ghz, self.band_max_ghz)
+                for sign in (-1, 1)
+            ]
+        )
+
 
 def frequency_grid_ghz(config: InstrumentConfig) -> np.ndarray:
     """Frequency bin centres ``min + k step`` below ``max`` (excluded).
@@ -69,20 +93,41 @@ def generation_frequency_grid_ghz(config: Config) -> np.ndarray:
 
     Without ``ifg.generation_freq_step_ghz`` it is the instrument grid
     (:func:`frequency_grid_ghz`). Otherwise the multiples k × step up to
-    ``ifg.generation_freq_max_ghz`` where some DU transmits; each point
-    stands for a band ``step`` wide, and the instrument bin centres are
-    among the points.
+    ``ifg.generation_freq_max_ghz`` that some DU uses
+    (:func:`generation_mask`): where it transmits (``midpoint`` quadrature,
+    each point standing for a band ``step`` wide, the instrument bin centres
+    among the points), or the points the cubic interpolation of the
+    transmitted band needs (``cubic``).
     """
     step = config.ifg.generation_freq_step_ghz
     if step is None:
         return frequency_grid_ghz(config.instrument)
     n = int(np.floor(config.ifg.generation_freq_max_ghz / step + GRID_TOLERANCE))
     freq_ghz = step * np.arange(1, n + 1)
-    fraction = config.instrument.band_edge_fraction
-    transmits = np.zeros(freq_ghz.size, dtype=bool)
+    used = np.zeros(freq_ghz.size, dtype=bool)
     for du in detector_units(config.instrument):
-        transmits |= du.transmission(freq_ghz, fraction) > 0
-    return freq_ghz[transmits]
+        used |= generation_mask(config, du, freq_ghz)
+    return freq_ghz[used]
+
+
+def generation_mask(
+    config: Config, du: DetectorUnit, freq_ghz: np.ndarray
+) -> np.ndarray:
+    """Points of the generation grid ``freq_ghz`` that the IFG of ``du`` uses.
+
+    ``midpoint`` quadrature, or no generation grid: where the DU transmits.
+    ``cubic`` on a generation grid: the points
+    k × step of :func:`fossil_sim.config.cubic_stencil_range` over the
+    support of the transmission, one beyond each end of the transmitted band
+    where the grid has it.
+    """
+    fraction = config.instrument.band_edge_fraction
+    if not uses_cubic_quadrature(config.ifg):
+        return du.transmission(freq_ghz, fraction) > 0
+    step = config.ifg.generation_freq_step_ghz
+    k_lo, k_hi = cubic_stencil_range(*du.support_ghz(fraction), step)
+    k = np.round(np.asarray(freq_ghz) / step)
+    return (k >= k_lo) & (k <= k_hi)  # clipped to the grid (k >= 1, <= max)
 
 
 def sky_frequency_grid_ghz(config: Config) -> np.ndarray:

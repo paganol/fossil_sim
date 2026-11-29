@@ -20,6 +20,9 @@ STEP_GHZ, MAX_GHZ = 3.0, 3825.0
 
 
 def fine_config(config, edge_fraction=0.0, **ifg):
+    """Generation grid of 3 GHz, midpoint sum (the cubic quadrature has its own
+    tests, test_generation_quadrature.py)."""
+    ifg = {"generation_quadrature": "midpoint", **ifg}
     return replace(
         config,
         static_sky=replace(config.static_sky, models=()),
@@ -105,7 +108,14 @@ def test_generation_grid(config):
     "ifg, instrument",
     [
         ({"generation_freq_step_ghz": 3.0}, {}),  # max missing
-        ({"generation_freq_step_ghz": 4.0, "generation_freq_max_ghz": 3000.0}, {}),
+        (  # midpoint: the step must divide the bins
+            {
+                "generation_freq_step_ghz": 4.0,
+                "generation_freq_max_ghz": 3000.0,
+                "generation_quadrature": "midpoint",
+            },
+            {},
+        ),
         ({"generation_freq_step_ghz": 3.0, "generation_freq_max_ghz": 1500.0}, {}),
         ({"generation_freq_step_ghz": 3.0, "generation_freq_max_ghz": 3900.0}, {}),
         ({}, {"band_edge_fraction": -0.1}),

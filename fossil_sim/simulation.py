@@ -13,11 +13,13 @@ import numba
 import numpy as np
 from threadpoolctl import threadpool_limits
 
-from .config import MODES, Config
+from .config import MODES, Config, uses_cubic_quadrature
 from .ifg import (
+    GenerationWeights,
+    cubic_generation_weights,
     du_interferograms,
     du_interferograms_low_rank,
-    modulation_matrix,
+    midpoint_generation_weights,
     opd_samples_m,
     sample_weights,
     static_basis_interferograms,
@@ -31,7 +33,13 @@ from .input_sky import (
     solar_velocity_km_s,
     static_doppler_mjy_sr,
 )
-from .instrument import detector_units, frequency_grid_ghz, sky_frequency_grid_ghz
+from .instrument import (
+    DetectorUnit,
+    detector_units,
+    frequency_grid_ghz,
+    generation_mask,
+    sky_frequency_grid_ghz,
+)
 from .mapmaking import DIAGNOSTIC_OUTPUTS, HitMaps, SpectralMaps
 from .noise import (
     SampleNoise,
@@ -142,6 +150,54 @@ class StaticCircles:
     basis: dict[str, tuple[np.ndarray, np.ndarray]]
 
 
+def generation_weights(
+    config: Config,
+    du: DetectorUnit,
+    freq_ghz: np.ndarray,
+    generation_freq_ghz: np.ndarray,
+    opd_m: np.ndarray,
+    bin_gain: np.ndarray,
+    generation_gain: np.ndarray,
+) -> GenerationWeights:
+    """Quadrature of the IFG frequency integral of ``du`` (docs: Interferogram).
+
+    ``ifg.generation_quadrature = "midpoint"``, or no generation grid (the
+    instrument grid, IFGs on the fit basis): the sum at the points of the
+    generation grid it transmits, transmission times ``generation_gain`` (the
+    gain of the nearest bin at each point, :func:`generation_response`).
+    ``"cubic"``: the spectrum interpolated by cubics on the grid and
+    integrated exactly against the transmission and the gain, constant over
+    each instrument bin of ``freq_ghz`` (``bin_gain`` on the DU bins).
+    """
+    fraction = config.instrument.band_edge_fraction
+    mask = generation_mask(config, du, generation_freq_ghz)
+    if not uses_cubic_quadrature(config.ifg):
+        step = config.ifg.generation_freq_step_ghz
+        return midpoint_generation_weights(
+            generation_freq_ghz,
+            du,
+            opd_m,
+            config.instrument.freq_step_ghz if step is None else step,
+            gain=generation_gain,
+            transmission=du.transmission(generation_freq_ghz, fraction),
+        )
+    bins_ghz = freq_ghz[du.band_mask(freq_ghz)]
+    boundaries = (bins_ghz[1:] + bins_ghz[:-1]) / 2
+
+    def factor(nu: np.ndarray) -> np.ndarray:
+        gain = bin_gain[np.searchsorted(boundaries, nu)] if bins_ghz.size else 1.0
+        return du.transmission(nu, fraction) * gain
+
+    return cubic_generation_weights(
+        generation_freq_ghz,
+        mask,
+        opd_m,
+        factor,
+        du.support_ghz(fraction),
+        np.concatenate([du.transmission_breaks_ghz(fraction), boundaries]),
+    )
+
+
 class SignalModel:
     """Signal of each IFG as measured DU spectra, optionally with white noise.
 
@@ -186,15 +242,18 @@ class SignalModel:
             self.ifg_response = generation_response(
                 config, self.freq_ghz, self.response, self.sky_freq_ghz, self.dus
             )
-            fraction = config.instrument.band_edge_fraction
-            self.transmission = {
-                du.name: du.transmission(self.sky_freq_ghz, fraction) for du in self.dus
-            }
-            # cos(2πνx/c) on the band bins of each DU, (n_samples, n_band):
-            # depends only on the configuration, reused by every block
-            self.modulation = {
-                du.name: modulation_matrix(
-                    self.sky_freq_ghz[self.transmission[du.name] > 0], self.opd_m
+            # quadrature of the frequency integral of each DU (transmission,
+            # gain, cosines): depends only on the configuration, reused by
+            # every block
+            self.generation_weights = {
+                du.name: generation_weights(
+                    config,
+                    du,
+                    self.freq_ghz,
+                    self.sky_freq_ghz,
+                    self.opd_m,
+                    self.response.gain[du.name],
+                    self.ifg_response.gain[du.name],
                 )
                 for du in self.dus
             }
@@ -249,9 +308,7 @@ class SignalModel:
                         spectra,
                         du,
                         self.opd_m,
-                        gain=self.ifg_response.gain[du.name],
-                        transmission=self.transmission[du.name],
-                        modulation=self.modulation[du.name],
+                        generation_weights=self.generation_weights[du.name],
                     )
                     for du in self.dus
                 },
@@ -496,8 +553,6 @@ class SignalModel:
             else ~(port1_on_sky | port2_on_sky)
         )
         m = self.config.noise.modulation_efficiency
-        step = self.config.ifg.generation_freq_step_ghz
-        freq_step_ghz = self.config.instrument.freq_step_ghz if step is None else step
         result = {}
         for du in self.dus:
             ifgs = du_interferograms(
@@ -508,12 +563,9 @@ class SignalModel:
                 self.opd_m,
                 self.sample_weights,
                 m,
-                freq_step_ghz=freq_step_ghz,
-                gain=self.ifg_response.gain[du.name],
                 offset_mjy_sr=self.ifg_response.offset_mjy_sr[du.name],
-                transmission=self.transmission[du.name],
-                modulation=self.modulation[du.name],
                 constant_window=constant_window,
+                generation_weights=self.generation_weights[du.name],
             )
             result[du.name] = self._fit(du, ifgs, noise, drift)
         return result
@@ -541,8 +593,6 @@ class SignalModel:
         sky_ports = port1_on_sky.astype(float) + port2_on_sky
         window = self.static_window(table, circles)
         m = self.config.noise.modulation_efficiency
-        step = self.config.ifg.generation_freq_step_ghz
-        freq_step_ghz = self.config.instrument.freq_step_ghz if step is None else step
         result = {}
         for du in self.dus:
             ifgs = du_interferograms_low_rank(
@@ -557,11 +607,8 @@ class SignalModel:
                 self.opd_m,
                 self.sample_weights,
                 m,
-                freq_step_ghz=freq_step_ghz,
-                gain=self.ifg_response.gain[du.name],
                 offset_mjy_sr=self.ifg_response.offset_mjy_sr[du.name],
-                transmission=self.transmission[du.name],
-                modulation=self.modulation[du.name],
+                generation_weights=self.generation_weights[du.name],
             )
             result[du.name] = self._fit(du, ifgs, noise, drift)
         return result

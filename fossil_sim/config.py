@@ -7,6 +7,7 @@ suffixes in the key names follow the litebird_sim convention.
 
 import hashlib
 import json
+import math
 import os
 import subprocess
 import tomllib
@@ -32,6 +33,11 @@ APODIZATIONS = (
     "triangular",
     "kaiser",
 )
+# quadrature of the frequency integral of the IFG on the generation grid
+# (fossil_sim.ifg): sum at the grid points, or cubic interpolation of the
+# spectrum integrated exactly against transmission × gain × cosine; without
+# a generation grid (the instrument grid, IFGs on the fit basis) the sum
+GENERATION_QUADRATURES = ("midpoint", "cubic")
 
 # Largest Spin-axis/anti-Sun offset produced by the "equal_per_cycle" Ring
 # stepping (half a cycle of solar motion, ~1.44 deg / 2), plus margin
@@ -245,6 +251,9 @@ class IFGConfig:
     # frequency grid the IFGs are generated on (None: the instrument grid)
     generation_freq_step_ghz: float | None = None
     generation_freq_max_ghz: float | None = None
+    # quadrature on the generation grid, one of GENERATION_QUADRATURES (acts
+    # only with generation_freq_step_ghz)
+    generation_quadrature: str = "cubic"
     # apodization of the samples before the spectrum fit, one of APODIZATIONS
     apodization: str = "none"
     # β of the Kaiser window (apodization = "kaiser" only)
@@ -552,6 +561,28 @@ def _is_multiple(value: float, step: float) -> bool:
     return abs(ratio - round(ratio)) < 1e-9 * max(1.0, abs(ratio))
 
 
+def uses_cubic_quadrature(ifg: IFGConfig) -> bool:
+    """Cubic quadrature on a generation grid (the instrument grid keeps the sum)."""
+    return (
+        ifg.generation_quadrature == "cubic"
+        and ifg.generation_freq_step_ghz is not None
+    )
+
+
+def cubic_stencil_range(lo_ghz: float, hi_ghz: float, step: float) -> tuple[int, int]:
+    """Grid indices k (points k × step) that cubic interpolation over [lo, hi] uses.
+
+    Each interval [k, k + 1] that meets [lo, hi] is interpolated from the
+    points k − 1 … k + 2: from one point below the interval holding ``lo`` to
+    one above the interval holding ``hi``. Where the grid stops earlier (k = 0,
+    or above ``ifg.generation_freq_max_ghz``) the end intervals take a
+    one-sided stencil, so only k_lo + 1 … k_hi − 1 are required.
+    """
+    k_lo = math.floor(lo_ghz / step + 1e-9) - 1
+    k_hi = math.ceil(hi_ghz / step - 1e-9) + 1
+    return k_lo, k_hi
+
+
 def _validate_generation_grid(config: Config, opd_step_m: float) -> None:
     """IFG generation grid and band edges (docs: Interferogram)."""
     ifg, inst = config.ifg, config.instrument
@@ -561,11 +592,16 @@ def _validate_generation_grid(config: Config, opd_step_m: float) -> None:
             "ifg: set both generation_freq_step_ghz and generation_freq_max_ghz, "
             "or neither"
         )
+    if ifg.generation_quadrature not in GENERATION_QUADRATURES:
+        raise ValueError(
+            f"ifg.generation_quadrature must be one of {GENERATION_QUADRATURES}"
+        )
+    cubic = uses_cubic_quadrature(ifg)
     if step is not None:
         if step <= 0:
             raise ValueError("ifg.generation_freq_step_ghz must be > 0")
-        # every instrument bin centre is a generation frequency
-        if not (
+        # midpoint: every instrument bin centre is a generation frequency
+        if not cubic and not (
             _is_multiple(inst.freq_step_ghz, step)
             and _is_multiple(inst.freq_min_ghz, step)
         ):
@@ -577,6 +613,20 @@ def _validate_generation_grid(config: Config, opd_step_m: float) -> None:
             raise ValueError(
                 "ifg.generation_freq_max_ghz must be >= instrument.freq_max_ghz"
             )
+        if cubic:
+            f = inst.band_edge_fraction
+            k_lo, k_hi = cubic_stencil_range(
+                inst.band_min_ghz * (1 - f / 2), inst.band_max_ghz * (1 + f / 2), step
+            )
+            # grid points at or beyond both ends of the transmitted band (one
+            # more on each side when available, for a centred stencil)
+            if k_lo + 1 < 1 or (k_hi - 1) * step > max_ghz * (1 + 1e-12):
+                raise ValueError(
+                    "ifg.generation_quadrature = 'cubic': the grid must cover the "
+                    f"transmitted band, {(k_lo + 1) * step:g}–{(k_hi - 1) * step:g} "
+                    "GHz (lower generation_freq_step_ghz or raise "
+                    "generation_freq_max_ghz)"
+                )
         if ifg.simulate and opd_step_m * max_ghz * 1e9 > 0.5 * C_LIGHT_M_S:
             raise ValueError(
                 "ifg.generation_freq_max_ghz above the Nyquist frequency of the "

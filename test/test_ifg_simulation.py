@@ -266,11 +266,15 @@ def test_ifg_noise_map_matches_variance_map(config):
     assert abs(chi.mean()) < 0.02
 
 
-def test_low_rank_ifgs_equal_per_frequency_ifgs(config, orbit, table, tmp_path):
+@pytest.mark.parametrize("quadrature", ["midpoint", "cubic"])
+def test_low_rank_ifgs_equal_per_frequency_ifgs(
+    config, orbit, table, tmp_path, quadrature
+):
     """Static sky through its basis IFGs = through the full spectra on the window.
 
     Real StaticSky with Doppler, a spatially varying spectral index, a
-    generation grid with cosine band edges, gains and offsets.
+    generation grid with cosine band edges, gains and offsets, either
+    quadrature of the frequency integral.
     """
     from types import SimpleNamespace
 
@@ -289,7 +293,10 @@ def test_low_rank_ifgs_equal_per_frequency_ifgs(config, orbit, table, tmp_path):
         ),
         instrument=replace(cfg.instrument, band_edge_fraction=0.1),
         ifg=replace(
-            cfg.ifg, generation_freq_step_ghz=5.0, generation_freq_max_ghz=2200.0
+            cfg.ifg,
+            generation_freq_step_ghz=5.0,
+            generation_freq_max_ghz=2200.0,
+            generation_quadrature=quadrature,
         ),
         response=replace(
             cfg.response,
@@ -331,8 +338,8 @@ def test_low_rank_ifgs_equal_per_frequency_ifgs(config, orbit, table, tmp_path):
         assert np.abs(result[name] - without_factorization[name]).max() < 1e-7 * scale
 
 
-def test_cached_modulation_matrix_gives_identical_ifgs(config, orbit, table):
-    """The per-DU matrix built once by SignalModel equals the one computed per call."""
+def test_cached_generation_weights_give_identical_ifgs(config, orbit, table):
+    """The per-DU quadrature built once by SignalModel equals the one built per call."""
     from fossil_sim.ifg import du_interferograms
 
     model = SignalModel(ifg_config(config, sky_variation=False), orbit, None)
@@ -343,11 +350,10 @@ def test_cached_modulation_matrix_gives_identical_ifgs(config, orbit, table):
     port1, port2 = port_spectra_mjy_sr(sky, bbir[:, :, None], table["mode"])
     for du in model.dus:
         args = (model.sky_freq_ghz, port1, port2, du, model.opd_m, model.sample_weights)
-        kwargs = {"transmission": model.transmission[du.name]}
         cached = du_interferograms(
-            *args, modulation=model.modulation[du.name], **kwargs
+            *args, generation_weights=model.generation_weights[du.name]
         )
-        assert np.array_equal(cached, du_interferograms(*args, **kwargs))
+        assert np.array_equal(cached, du_interferograms(*args))
 
 
 def test_ifg_noise_maps_follow_the_pixel_covariance(config):

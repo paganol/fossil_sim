@@ -15,7 +15,9 @@ $$
 P(x) = \sum_k w_k\left[I_1(\nu_k) + I_2(\nu_k) + s\,\big(I_1(\nu_k) - I_2(\nu_k)\big)\cos\frac{2\pi\nu_k x}{c}\right]\Delta\nu,
 $$
 
-in MJy sr⁻¹ GHz (optical efficiency and étendue not included). The mirror
+in MJy sr⁻¹ GHz (optical efficiency and étendue not included); this sum on
+the instrument grid is the default, and with a generation grid it becomes a
+quadrature of the integral over $\nu$ (below). The mirror
 position is $\delta = x / \kappa$, with $\kappa$ = `opd_per_mirror_position`;
 the form $\cos(4\pi\nu\delta/c)$ of the mission document corresponds to
 $\kappa = 2$ (a placeholder until the FTS design fixes it).
@@ -123,7 +125,7 @@ last bins of each DU reaches past the fitted band: for a flat spectrum the
 outermost bin is recovered 15–25 % low, and the nominal calibration does
 not correct it.
 
-Effect on the systematics of the generation grid (3 GHz grid, 600 science
+Effect on the systematics of the generation grid (3 GHz grid, midpoint sum, 600 science
 IFGs at $|b| < 2°$ in the first Cooler cycle, no noise; sky estimate, the
 mean of L and R; obtained with the first implementation, samples weighted
 before the projection, to be recomputed):
@@ -165,13 +167,66 @@ between bins and from outside the band. With
 `ifg.generation_freq_step_ghz` and `ifg.generation_freq_max_ghz` the
 interferogram is generated on a finer, wider grid
 ({func}`fossil_sim.instrument.generation_frequency_grid_ghz`): the multiples
-$k\,\delta\nu$ up to the maximum where some DU transmits, each point standing
-for a band $\delta\nu$ wide, so $\Delta\nu$ in $P(x)$ becomes $\delta\nu$.
-The fit stays on the instrument bins, whose centres are among the generation
-frequencies. Both keys are off in the baseline (the generation grid is the
-instrument grid); a typical choice is $\delta\nu$ = 3 GHz up to 3825 GHz,
-below the Nyquist frequency of the OPD sampling ($c / 2\Delta x$ = 3830 GHz
-at baseline), checked by the configuration.
+$k\,\delta\nu$ up to the maximum that some DU uses, on which the integral
+over $\nu$ is a quadrature (below). The fit stays on the instrument bins.
+Both keys are off in the baseline (the generation grid is the instrument
+grid); with the default cubic quadrature a typical choice is
+$\delta\nu$ = 15 GHz (5 GHz for a margin) up to 3825 GHz, below the Nyquist
+frequency of the OPD sampling ($c / 2\Delta x$ = 3830 GHz at baseline),
+checked by the configuration. The midpoint sum needed far finer grids
+(3 GHz or less).
+
+### Quadrature of the frequency integral
+
+The detected signal is an integral over frequency,
+$P(x) = m \int f(\nu)\,[\dots]\,d\nu$, which the generation grid turns into
+a quadrature, chosen with `ifg.generation_quadrature` (it acts only with a
+generation grid; on the instrument grid the IFG stays the sum above, exact
+on the fit basis):
+
+- `"cubic"` (default), below;
+- `"midpoint"` (the only quadrature before): the sum $\delta\nu \sum_k f_k\,[\dots]_k$ at the
+  grid points, each standing for a band $\delta\nu$ wide. With top-hat
+  bands the cells of the points at the band edges overhang the edge by
+  $\delta\nu/2$ (the point at the lower edge counts fully, the one at the
+  upper edge not at all), so the error falls only as $\delta\nu$, and it
+  depends on where the edges fall on the grid. Each point stands for a band
+  $\delta\nu$ wide, so $\Delta\nu$ in $P(x)$ becomes $\delta\nu$; the step
+  must divide the bin width and the first bin, so that the bin centres are
+  among the grid points, and the grid holds only the points where some DU
+  transmits.
+
+The cubic quadrature is product (Filon-type) integration
+({func}`fossil_sim.ifg.cubic_generation_weights`). Between two grid points
+the spectrum is the cubic through the four nearest points (local Lagrange
+interpolation), $S(\nu) \approx \sum_k \varphi_k(\nu) S_k$, and the
+weights $\int f \varphi_k\,d\nu$ and
+$\int f \varphi_k \cos(2\pi\nu x_j/c)\,d\nu$ are integrated exactly
+(composite Gauss–Legendre on panels bounded by the grid points, the ends of
+the cosine edges and the gain steps between bins, each panel at most 1/16
+of the shortest modulation period, $c / x_\mathrm{max}$ = 30 GHz). The
+transmission, its edges and the gain (constant over each instrument bin)
+are inside the weights, so the only error is the interpolation of the sky
+spectrum, of order $\delta\nu^4 S^{(4)}$: the sky models must be smooth on
+the scale of the step (true of the pysm3 continua; Galactic CO lines are
+excluded from the Static sky anyway). The grid reaches one point beyond each
+end of the transmitted band
+({func}`fossil_sim.instrument.generation_mask`; where it cannot, at the
+bottom of the grid or at `generation_freq_max_ghz`, the end interval is
+interpolated one-sided), so the sky and the cache include those points; the
+bin centres need not be grid points, so any step is allowed.
+
+Fitted bins of a dust spectrum (modified blackbody, $\beta$ = 1.55,
+$T$ = 19.6 K) through the top-hat HF band of the baseline, largest error
+relative to the largest value (`test/test_generation_quadrature.py`):
+midpoint $2.7\times10^{-2}$ at 1 GHz and $1.4\times10^{-2}$ at 0.5 GHz;
+cubic $1.8\times10^{-8}$ at 15 GHz and $2.3\times10^{-10}$ at 5 GHz (the
+ratio $81 = 3^4$). The cubic quadrature on a 15 GHz grid thus outdoes the
+midpoint sum on a 0.5 GHz one by about $10^6$, with 30 times fewer points:
+the sky, its cache and the IFG synthesis cost about as much as on the
+instrument grid. It is not the instrument grid itself (no generation grid
+set), on which the spectrum is a comb on the fit basis: the cubic quadrature
+models a continuous spectrum, with the leakage of the line shape.
 
 The sky entering the instrument (Isotropic backgrounds, Static sky, zodiacal
 light, BBIR) is evaluated on the generation grid, so the Static-sky cache is
@@ -215,7 +270,9 @@ as before.
 
 The DU response maps each generation frequency to its nearest
 bin: the gain of the bin, and the offset $\varepsilon B_\nu(T_\mathrm{inst})$
-at the generation frequency.
+at the generation frequency. With the cubic quadrature the gain is instead
+inside the weights, as a function constant over each bin, and only the
+offset, smooth, is interpolated with the sky.
 
 The band mask $w$ becomes a transmission with cosine edges
 ({meth}`fossil_sim.instrument.DetectorUnit.transmission`): at each edge $e$
@@ -228,7 +285,8 @@ the IFG domain; the spectral domain keeps one value per bin and top-hat bands.
 
 The size of these effects, measured on the Isotropic backgrounds alone (no
 Static sky, no zodiacal light, no noise), in science IFGs of the first cycle,
-generation grid of 3 GHz up to 3825 GHz (`test/test_generation_grid.py`),
+generation grid of 3 GHz up to 3825 GHz with the midpoint sum
+(`test/test_generation_grid.py`),
 relative to the largest value of each bin:
 
 - top-hat bands: the recovered bins differ from the bin values of the spectral
@@ -306,7 +364,8 @@ the 2000 GHz edge: 0.0014 MJy/sr at 1500 GHz, 0.015 at 1950 GHz, 0.31 at
 sample from the exact sky in its direction gives the same values as the
 interpolated windows.
 
-Smooth band edges remove most of it. On the 3 GHz generation grid, the same
+Smooth band edges remove most of it. On the 3 GHz generation grid (midpoint
+sum), the same
 IFGs give 0.20 MJy/sr at 1995 GHz with top-hat bands and 0.0003 MJy/sr with
 cosine edges (`band_edge_fraction = 0.1`); with cosine edges only about
 0.005 MJy/sr remains, spread over the transition (1900–2100 GHz), and the
@@ -342,8 +401,14 @@ constructor of {class}`~fossil_sim.simulation.SignalModel`:
   IFGs are computed, and the instrument grid $\nu_b$ (bins of width
   $\Delta\nu$), on which the spectrum is fitted. They coincide unless the
   generation grid is set (above);
-- for each DU, the modulation matrix on the generation frequencies it
-  transmits ({func}`fossil_sim.ifg.modulation_matrix`),
+- for each DU, the quadrature of the frequency integral on the generation
+  frequencies it uses ({class}`fossil_sim.ifg.GenerationWeights`, above):
+  the weights $u_k = \int f \varphi_k\,d\nu$ and
+  $Q_{jk} = \int f \varphi_k \cos(2\pi\nu x_j/c)\,d\nu$, with $f$ the band
+  factor below; for the midpoint sum, with $f$ and the cosine taken at
+  $\nu_k$, $u_k = \delta\nu\,f_k$ and $Q_{jk} = \delta\nu\,f_k M_{jk}$, with
+  the modulation matrix
+  ({func}`fossil_sim.ifg.modulation_matrix`)
 
   $$
   M_{jk} = \cos\frac{2\pi\nu_k x_j}{c};
@@ -393,16 +458,17 @@ For a DU with output sign $s$ ($+1$ for L, $-1$ for R) the samples are
 ({func}`fossil_sim.ifg.du_interferograms`)
 
 $$
-P_{ij} = m\,\Delta\nu \sum_w W_{jw}\left[\sum_k f_k\,(I_1 + I_2)_{iwk}
-+ s \sum_k M_{jk}\, f_k \big((I_1 - I_2)_{iwk} + s\,o_k\big)\right],
+P_{ij} = m \sum_w W_{jw}\left[\sum_k u_k\,(I_1 + I_2)_{iwk}
++ s \sum_k Q_{jk} \big((I_1 - I_2)_{iwk} + s\,o_k\big)\right],
 $$
 
-with $\Delta\nu$ the spacing of the generation grid and $m$ the modulation
-efficiency ({doc}`noise`). The unmodulated term $(I_1 + I_2)$ gives a level
-that changes only with the sky; the modulated term is the band-weighted
-difference projected on the cosines. The gain multiplies both terms, the
-offset $o = \varepsilon B_\nu(T_\mathrm{inst})$ only the modulated one, so the
-cosine amplitudes are $g\,[s(I_1 - I_2) + o]$.
+with $m$ the modulation efficiency ({doc}`noise`); for the midpoint sum
+$u_k = \delta\nu f_k$ and $Q_{jk} = \delta\nu f_k M_{jk}$, $\delta\nu$ the
+spacing of the generation grid. The unmodulated term $(I_1 + I_2)$ gives a
+level that changes only with the sky; the modulated term is the
+band-weighted difference projected on the cosines. The gain multiplies both
+terms, the offset $o = \varepsilon B_\nu(T_\mathrm{inst})$ only the modulated
+one, so the cosine amplitudes are $g\,[s(I_1 - I_2) + o]$.
 
 The model is linear in the Port spectra, which the code exploits twice. When
 the window is constant (sky of the IFG centre, or both Ports on the BBIR),
@@ -411,8 +477,8 @@ the low-rank Static sky $S(\hat{\mathbf n}, \nu) = \sum_\kappa
 a_\kappa(\hat{\mathbf n})\,U_\kappa(\nu)$, the basis IFGs
 
 $$
-B_{j\kappa} = \sum_k M_{jk}\, f_k\, U_\kappa(\nu_k), \qquad
-b_\kappa = \sum_k f_k\, U_\kappa(\nu_k)
+B_{j\kappa} = \sum_k Q_{jk}\, U_\kappa(\nu_k), \qquad
+b_\kappa = \sum_k u_k\, U_\kappa(\nu_k)
 $$
 
 are computed once per cycle ({func}`fossil_sim.ifg.static_basis_interferograms`)
