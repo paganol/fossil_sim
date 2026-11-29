@@ -183,11 +183,17 @@ def test_fine_grid_matches_spectral_domain_for_smooth_skies(config, orbit, table
 
 
 def test_band_edges_act_most_on_the_edge_bins(config, orbit, table):
-    """Cosine edges change the edge bins; the rest only through fit leakage.
+    """Cosine edges change the edge bins most; the rest through the edge ringing.
 
-    The least squares (no apodization) spreads the change of the spectrum at
-    the edges over the whole band, decreasing away from them.
+    The least squares (no apodization) spreads the ringing of the sharp
+    top-hat edges over the whole band, decreasing away from them. With cosine
+    edges the fit basis covers the transmission beyond the band, so far from
+    the edges the bins come closer to the spectral domain than with top-hat
+    bands (2e-3 for both with the band-only basis).
     """
+    expected = SignalModel(replace(fine_config(config), ifg=config.ifg), orbit).compute(
+        table
+    )[1]
     top_hat = SignalModel(fine_config(config), orbit).compute(table)[1]
     tapered = SignalModel(fine_config(config, edge_fraction=0.1), orbit).compute(table)[
         1
@@ -200,6 +206,12 @@ def test_band_edges_act_most_on_the_edge_bins(config, orbit, table):
     change = np.abs(tapered - top_hat).max(axis=0) / np.abs(top_hat).max(axis=0)
     assert change[near_edge].max() > 1e-2
     assert change[~near_edge].max() < 0.2 * change[near_edge].max()
-    # mid HF band, far from every edge
+    # mid HF band, far from every edge: the change is the top-hat ringing,
+    # and the cosine edges are closer to the spectral domain
     mid = (freq_ghz > 800.0) & (freq_ghz < 1500.0)
-    assert np.all(change[mid] < 1e-3)
+    assert np.all(change[mid] < 3e-3)
+    scale = np.abs(top_hat).max(axis=0)
+    error_top_hat = np.abs(top_hat - expected).max(axis=0)[mid] / scale[mid]
+    error_tapered = np.abs(tapered - expected).max(axis=0)[mid] / scale[mid]
+    assert error_tapered.max() < 1e-3
+    assert error_tapered.max() < 0.3 * error_top_hat.max()

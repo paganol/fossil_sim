@@ -297,7 +297,24 @@ relative to the largest value of each bin:
 - cosine edges ($f$ = 0.1) instead of top-hat: up to 3 % on the bins next to
   the 2000 GHz edge, and on every other bin, through the unapodized least
   squares, $2\times10^{-5}$–$4\times10^{-3}$, decreasing away from the edges
-  ($5\times10^{-4}$ MJy/sr at 1 THz).
+  ($5\times10^{-4}$ MJy/sr at 1 THz). Measured with the band-only fit basis,
+  before the fit basis was widened to the transmission support (below).
+
+With cosine edges the DU transmits beyond its band (the HF DU up to
+2100 GHz, the LF DU up to 210 GHz). With a fit basis of the band bins only,
+that signal has no cosine of its own and the least squares spreads it over
+the band as a $(-1)^k$ ripple; the fit basis therefore covers every bin whose
+cell meets the support of the transmission
+({func}`fossil_sim.ifg.fit_frequencies_ghz`, step 5 below), and only the band
+bins are kept. On a dust spectrum through the HF DU (cubic quadrature,
+15 GHz grid, no noise), the error at mid band (650–1550 GHz), relative to the
+largest bin, falls from $9\times10^{-4}$ to $7\times10^{-5}$, and on the last bin
+from $9\times10^{-4}$ to $1.4\times10^{-4}$, with the same noise to $10^{-3}$.
+Extending the basis further (or to all the cosines up to Nyquist, a full
+cosine transform) does not improve it. With top-hat bands the support is the
+band and nothing changes; there the error is the ringing of the sharp edges
+(1–2 % inside the band, about 20 % on the bin at 1995 GHz), the same for any
+fit basis: only apodization or smooth edges reduce it.
 
 These are effects of the instrument model, not of the sky: the Static sky
 adds structure (dust, synchrotron) but no new mechanism.
@@ -500,7 +517,9 @@ $2\sigma_s^2/N$, so both domains give the same noise per bin.
 
 ### 5. Least-squares spectrum
 
-On the band bins $\nu_b$ of the DU (instrument grid), the design matrix, its
+On the fit bins $\nu_b$ of the DU (instrument grid: the band bins, and with
+cosine edges every bin whose cell meets the support of the transmission,
+{func}`fossil_sim.ifg.fit_frequencies_ghz`), the design matrix, its
 pseudo-inverse and the solver are
 ({func}`fossil_sim.ifg.differential_spectrum_solver`)
 
@@ -515,7 +534,9 @@ d_i = R\,(P_i + n_i),
 $$
 
 where the first row of the pseudo-inverse, $D^+_0$ (the constant, which
-absorbs the unmodulated term), is dropped. Only cosines enter: the scan is
+absorbs the unmodulated term), is dropped, and of the other rows only those
+of the band bins are kept (with apodization, after the line shape below,
+which acts on all the fit bins). Only cosines enter: the scan is
 symmetric and the FTS ideal, with no phase. With the generation grid
 equal to the instrument grid the input lies on the fit basis and, noise
 aside, $d = g\,[s(I_1 - I_2) + o]$ exactly; on a finer grid $d$ is a weighted
