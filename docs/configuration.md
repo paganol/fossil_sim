@@ -16,7 +16,7 @@ identify a run ({meth}`fossil_sim.config.Config.provenance`).
 | `[bbir]` | set-point schedule, per-Port offsets, HF cavity |
 | `[maps]` | HEALPix resolutions |
 | `[instrument]` | frequency grid, band, dichroic split, band-edge width (IFG domain), external LF/HF filter curves (IFG domain, {doc}`concepts/interferogram`), beam |
-| `[sky]` | Isotropic backgrounds, solar velocity, beam on the dipole |
+| `[sky]` | Isotropic backgrounds, solar velocity, orbital velocity on/off, beam on the dipole |
 | `[static_sky]` | pysm3 models, resolution, cache, sampling, Doppler, low-rank threshold |
 | `[zodi]` | zodipy model, extrapolation, quadrature |
 | `[noise]` | NEPs, étendue, efficiencies, Recycling noise factor, 1/f noise (IFG domain) |

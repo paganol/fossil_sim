@@ -229,6 +229,17 @@ def test_doppler_velocities_per_frame(config, orbit, tmp_path):
         expected = static_doppler_mjy_sr(np.ones((4, 2)), table["boresight"], velocity)
         assert np.allclose(model.sky_mjy_sr(table), expected, rtol=1e-12, atol=0)
 
+    # without the orbital velocity: no Galactic Doppler, solar only for the CMB
+    no_orbit = replace(cfg, sky=replace(cfg.sky, include_orbital_velocity=False))
+    model = SignalModel(no_orbit, orbit, OnlyDoppler(0))
+    model.freq_ghz = model.sky_freq_ghz = freq_ghz
+    assert np.all(model.sky_mjy_sr(table) == 0)
+    model.static_sky = OnlyDoppler(1)
+    expected = static_doppler_mjy_sr(
+        np.ones((4, 2)), table["boresight"], model.solar_velocity_km_s
+    )
+    assert np.allclose(model.sky_mjy_sr(table), expected, rtol=1e-12, atol=0)
+
 
 def test_ring_circles_match_sampling_per_ifg(config, orbit, tmp_path):
     """Spectral domain: Static sky read from the Ring circles = sampled at every IFG."""

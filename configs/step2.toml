@@ -105,7 +105,7 @@ co_amplitude = 1.0                        # template of Abitbol et al. 2017
 solar_velocity_km_s = 369.816             # Planck 2018 I (arXiv:1807.06205)
 solar_velocity_gal_lat_deg = 48.253       # Planck 2018 I
 solar_velocity_gal_lon_deg = 264.021      # Planck 2018 I
-include_orbital_velocity = true
+include_orbital_velocity = true           # false: no orbital dipole (Isotropic backgrounds and Static-sky Doppler)
 apply_beam_to_dipole = true               # dipole term × b₁ = exp(−σ²) of the Gaussian beam
 
 [static_sky]
