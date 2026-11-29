@@ -15,7 +15,7 @@ identify a run ({meth}`fossil_sim.config.Config.provenance`).
 | `[operations]` | Mode pattern, mode-switch dead time, Recycling data and Mode |
 | `[bbir]` | set-point schedule, per-Port offsets, HF cavity |
 | `[maps]` | HEALPix resolutions |
-| `[instrument]` | frequency grid, band, dichroic split, band edges (IFG domain), beam |
+| `[instrument]` | frequency grid, band, dichroic split, band-edge width (IFG domain), external LF/HF filter curves (IFG domain, {doc}`concepts/interferogram`), beam |
 | `[sky]` | Isotropic backgrounds, solar velocity, beam on the dipole |
 | `[static_sky]` | pysm3 models, resolution, cache, sampling, Doppler, low-rank threshold |
 | `[zodi]` | zodipy model, extrapolation, quadrature |
@@ -23,7 +23,7 @@ identify a run ({meth}`fossil_sim.config.Config.provenance`).
 | `[response]` | true DU gain (per DU, per-bin fluctuation, drift in time) and offset (emissivity, instrument temperature) |
 | `[calibration]` | calibration solution used for the sky estimate |
 | `[output]` | per-cycle TOD files |
-| `[ifg]` | OPD range, samples per IFG, OPD per mirror displacement, IFG-domain simulation, generation grid and its quadrature, apodization of the spectrum fit |
+| `[ifg]` | OPD range, samples per IFG, OPD per mirror displacement, IFG-domain simulation, generation grid and its quadrature, apodization and basis of the spectrum fit |
 
 ## Baseline
 
