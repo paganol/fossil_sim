@@ -55,6 +55,7 @@ and the spectrum of each DU is recovered by least squares
 | 0.1.9 | DU response (gain, offset) and calibration solution; IFG generation on a finer, wider grid |
 | 0.1.10 | Photon noise from the optical loading (baseline), Static sky through a low-rank factorization, 1/f detector noise, gain drift, apodization of the IFG-domain spectrum fit, noise covariance between bins, one thread setting |
 | 0.1.11 | Apodization applied as the line shape after the least-squares fit (no alternating residual) |
+| 0.1.12 | Cubic quadrature of the IFG frequency integral, fit basis covering the transmission (`ifg.fit_basis`), band edges in GHz, maximum OPD matched to the bins, external LF/HF filter curves |
 
 The {doc}`changelog` lists every change.
 Several design ideas come from litebird_sim, which is used only as an optional
