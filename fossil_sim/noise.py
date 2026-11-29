@@ -44,7 +44,7 @@ from .config import Config
 from .constants import C_LIGHT_M_S, H_PLANCK_J_S
 from .ifg import differential_spectrum_solver, opd_samples_m
 from .input_sky import isotropic_background_mjy_sr
-from .instrument import DetectorUnit
+from .instrument import DetectorUnit, du_transmission
 from .spectra import blackbody_mjy_sr
 
 # First entry of the SeedSequence key, separating noise from future components
@@ -91,7 +91,7 @@ def optical_loading_w_hz(
         nc.optics_emissivity, nc.optics_temperature_k, strict=True
     ):
         radiance = radiance + emissivity * blackbody_mjy_sr(freq_ghz, temperature)
-    transmission = du.transmission(freq_ghz, config.instrument.band_edge_width_ghz)
+    transmission = du_transmission(config, du)(freq_ghz)
     return (
         nc.modulation_efficiency
         * nc.absorptivity
@@ -110,7 +110,7 @@ def photon_nep_w_sqrt_hz(config: Config, du: DetectorUnit) -> float:
     noise, with N = AΩ ν² / c² modes and P_ν from :func:`optical_loading_w_hz`.
     """
     freq_ghz = np.arange(
-        *du.support_ghz(config.instrument.band_edge_width_ghz), PHOTON_NEP_STEP_GHZ
+        *du_transmission(config, du).support_ghz(), PHOTON_NEP_STEP_GHZ
     )
     power = optical_loading_w_hz(config, du, freq_ghz)
     freq_hz = freq_ghz * 1e9
@@ -343,8 +343,13 @@ def one_over_f_variance_factor(
 def ifg_solvers(
     config: Config, freq_ghz: np.ndarray, dus: list[DetectorUnit]
 ) -> dict[str, np.ndarray]:
-    """:func:`fossil_sim.ifg.differential_spectrum_solver` of each DU, by name."""
+    """:func:`fossil_sim.ifg.differential_spectrum_solver` of each DU, by name.
+
+    The fit basis covers the support of the DU transmission
+    (:func:`fossil_sim.instrument.du_transmission`) unless it is the band mask.
+    """
     opd_m = opd_samples_m(config.ifg)
+    transmissions = {du.name: du_transmission(config, du) for du in dus}
     return {
         du.name: differential_spectrum_solver(
             freq_ghz,
@@ -354,7 +359,9 @@ def ifg_solvers(
             freq_step_ghz=config.instrument.freq_step_ghz,
             apodization=config.ifg.apodization,
             kaiser_beta=config.ifg.kaiser_beta,
-            band_edge_width_ghz=config.instrument.band_edge_width_ghz,
+            support_ghz=None
+            if transmissions[du.name].is_top_hat
+            else transmissions[du.name].support_ghz(),
             fit_basis=config.ifg.fit_basis,
         )
         for du in dus

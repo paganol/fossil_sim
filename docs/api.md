@@ -30,6 +30,12 @@
 :members:
 ```
 
+## Filter curves
+
+```{automodule} fossil_sim.filters
+:members:
+```
+
 ## Spectra
 
 ```{automodule} fossil_sim.spectra

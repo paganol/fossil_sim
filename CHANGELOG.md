@@ -8,6 +8,21 @@ tagged releases.
 
 Changes on `main` that are not in a release yet.
 
+- External filter curves: `instrument.filter_lf_path` and `filter_hf_path`
+  name two-column text files (GHz, transmission) for the LF and HF DUs,
+  shared by L and R, that replace their band model (top-hat or cosine
+  edges) in the IFG domain and in the photon NEP. The transmission is
+  interpolated by PCHIP (monotone, no overshoot), 0 outside the table, on
+  every node that needs it: generation grid, cubic-quadrature nodes (panels
+  breaking at the tabulated points), NEP integral and fit-basis support.
+  Relative paths are taken from the config file; the files are validated
+  and their SHA-256 goes into the run provenance. New `fossil_sim.filters`
+  (`FilterCurve`, `load_filter_curve`) and
+  `fossil_sim.instrument.Transmission` / `du_transmission`, which every
+  user of the transmission now goes through. The spectrum solver takes the
+  `support_ghz` of the transmission instead of `band_edge_width_ghz`
+  (unreleased argument). Default results unchanged.
+
 - `ifg.fit_basis` selects the cosines of the spectrum fit: `"support"`
   (default, the bins covering the transmission), `"band"` (the band bins
   only, the fit before the support was covered) or `"nyquist"` (every bin up

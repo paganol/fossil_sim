@@ -342,6 +342,84 @@ fit basis: only apodization or smooth edges reduce it.
 These are effects of the instrument model, not of the sky: the Static sky
 adds structure (dust, synchrotron) but no new mechanism.
 
+### External filter curves
+
+A measured or designed filter can replace this band model. In the
+configuration,
+
+```toml
+[instrument]
+filter_lf_path = "filters/lf.txt"   # LF-L and LF-R
+filter_hf_path = "filters/hf.txt"   # HF-L and HF-R
+```
+
+name text files of two columns, frequency in GHz and transmission, with `#`
+for comments:
+
+```text
+# HF filter
+# GHz    transmission
+180.0    0.000
+190.0    0.000
+195.0    0.120
+200.0    0.480
+205.0    0.850
+210.0    0.970
+...
+1990.0   0.960
+2000.0   0.500
+2010.0   0.050
+2020.0   0.000
+```
+
+- Relative paths are taken from the directory of the configuration file
+  (absolute paths and `~` work too). Either key may be set alone: a DU
+  without a curve keeps the band of `band_min_ghz`, `dichroic_split_ghz`,
+  `band_max_ghz` and `band_edge_width_ghz`.
+- Checked on load: at least two points, frequencies $> 0$ and strictly
+  increasing, transmission in [0, 1] and finite, not zero everywhere, and
+  transmitting somewhere in the band of its DUs (LF
+  `band_min_ghz`–`dichroic_split_ghz`, HF `dichroic_split_ghz`–`band_max_ghz`).
+- Between the tabulated points the transmission is interpolated by PCHIP,
+  monotone piecewise cubics: $C^1$, with no overshoot, so it stays in [0, 1]
+  and does not ring at steep edges; outside the table it is 0. Start and end
+  the table with zero points: a non-zero first or last value makes the
+  transmission jump to 0 there, a sharp edge that rings like a top-hat
+  (above).
+- The curve replaces the band model of its DUs, but the band of each DU still
+  selects the bins of its spectrum: the curve sets how much signal arrives,
+  not which bins come out.
+- Every node that needs the transmission evaluates the interpolant: the
+  generation-grid points of the midpoint sum, the Gauss–Legendre nodes of the
+  cubic quadrature (whose panels break at the tabulated points, each a cubic
+  piece, so the integral stays exact), the photon-NEP integral, and the
+  support that sets the fit basis (from the last zero point before the
+  transmitted band to the first after it).
+- IFG domain only: with `ifg.simulate = false` the curves are ignored with a
+  warning, except in the photon NEP ({doc}`noise`), which uses the
+  transmission in both domains.
+- The configuration hash covers the paths only, so the files are hashed into
+  the provenance of the run (`filter_lf_sha256`, `filter_hf_sha256`).
+
+Tabulating the 30 GHz cosine edges every 0.1 GHz reproduces
+`band_edge_width_ghz = 30` to $10^{-6}$ (`test/test_filters.py`).
+
+From Python a curve can also be built from arrays, without a file
+({class}`fossil_sim.filters.FilterCurve`,
+{class}`fossil_sim.instrument.Transmission`):
+
+```python
+from fossil_sim.filters import FilterCurve
+from fossil_sim.instrument import Transmission
+
+curve = FilterCurve(freq_ghz, values)
+transmission = Transmission(du, curve=curve)
+transmission(nu_ghz), transmission.support_ghz(), transmission.breaks_ghz()
+```
+
+A simulation run takes the curves from the configuration files only, so that
+the run stays reproducible.
+
 ## IFG-domain simulation
 
 With `ifg.simulate = true` each IFG of each DU is built sample by sample, white
