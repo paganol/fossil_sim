@@ -261,12 +261,15 @@ class SignalModel:
         else:
             self.solvers = None
 
-    def velocity_km_s(self, orbital_km_s: np.ndarray) -> np.ndarray:
-        """Spacecraft velocity with respect to the CMB, (n, 3)."""
-        velocity = np.broadcast_to(self.solar_velocity_km_s, orbital_km_s.shape).copy()
-        if self.config.sky.include_orbital_velocity:
-            velocity += orbital_km_s
-        return velocity
+    def orbital_velocity_km_s(self, table: np.ndarray) -> np.ndarray:
+        """Barycentric spacecraft velocity at the IFG centres, (n, 3).
+
+        Zero when ``sky.include_orbital_velocity`` is false: no orbital dipole
+        in the Isotropic backgrounds nor orbital Doppler in the Static sky.
+        """
+        if not self.config.sky.include_orbital_velocity:
+            return np.zeros((len(table), 3))
+        return self.orbit.position_velocity(table["time_mid_s"])[1]
 
     def zodi_for_cycle(self, cycle_id: int, table: np.ndarray) -> np.ndarray | None:
         """Zodiacal light of a whole cycle (evaluated Ring by Ring), or None if disabled."""
@@ -341,11 +344,11 @@ class SignalModel:
         centres) when given, else sampled along each boresight.
         """
         direction = table["boresight"]
-        orbital_km_s = self.orbit.position_velocity(table["time_mid_s"])[1]
+        orbital_km_s = self.orbital_velocity_km_s(table)
         sky = boosted_isotropic_background_mjy_sr(
             self.sky_freq_ghz,
             direction,
-            self.velocity_km_s(orbital_km_s),
+            self.solar_velocity_km_s + orbital_km_s,
             self.config.sky,
             self.beam_factor,
         )
@@ -402,7 +405,7 @@ class SignalModel:
         sky = self.sky_mjy_sr(table, zodi, include_static=False)[:, None] + parts[0]
         if parts.shape[0] == 3:
             direction = table["boresight"]
-            orbital_km_s = self.orbit.position_velocity(table["time_mid_s"])[1]
+            orbital_km_s = self.orbital_velocity_km_s(table)
             sky += static_doppler_mjy_sr(parts[1], direction, orbital_km_s)
             sky += static_doppler_mjy_sr(
                 parts[2], direction, self.solar_velocity_km_s + orbital_km_s
@@ -423,7 +426,7 @@ class SignalModel:
         window = circles.amplitudes[table["ring_in_cycle"][:, None], index]
         if len(circles.sizes) == 3:
             direction = table["boresight"]
-            orbital_km_s = self.orbit.position_velocity(table["time_mid_s"])[1]
+            orbital_km_s = self.orbital_velocity_km_s(table)
             k0, k1, _ = circles.sizes
             for part, velocity in (
                 (slice(k0, k0 + k1), orbital_km_s),

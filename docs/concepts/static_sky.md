@@ -74,7 +74,8 @@ $\boldsymbol\beta$ relative to its own rest frame
 ({doc}`../adr/0003-static-sky-barycentric-frame`): the orbital velocity
 $\boldsymbol\beta_\mathrm{orb}$ for the Galactic (barycentric) part,
 $\boldsymbol\beta_\mathrm{sun} + \boldsymbol\beta_\mathrm{orb}$ for the
-cosmological part. Expanding the Boost to first order,
+cosmological part ($\boldsymbol\beta_\mathrm{orb} = 0$ with
+`sky.include_orbital_velocity = false`). Expanding the Boost to first order,
 $\nu' \simeq \nu\,(1 - \boldsymbol\beta\cdot\hat{\mathbf n})$ and
 
 $$

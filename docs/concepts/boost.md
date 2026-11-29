@@ -61,7 +61,8 @@ km s⁻¹ towards Galactic $(l, b) = (264.021°, 48.253°)$, {cite}`planck2018i`
 ecliptic $(\lambda, \beta) \simeq (171.66°, -11.15°)$) and
 $\mathbf v_\mathrm{sc}$ the barycentric velocity of the spacecraft
 ({doc}`orbit`). The orbital term modulates the dipole amplitude by about
-±30 km s⁻¹ over the year.
+±30 km s⁻¹ over the year. It is dropped, here and in the Doppler of the
+Static sky ({doc}`static_sky`), with `sky.include_orbital_velocity = false`.
 
 ## Beam
 
