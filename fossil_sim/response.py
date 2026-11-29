@@ -26,7 +26,7 @@ import ducc0
 import numpy as np
 
 from .config import Config
-from .instrument import DetectorUnit
+from .instrument import DetectorUnit, generation_mask
 from .spectra import blackbody_mjy_sr
 
 # SeedSequence component of the gain fluctuations (noise uses 1 and 2)
@@ -101,19 +101,17 @@ def generation_response(
 ) -> DUResponse:
     """``response`` (on the band bins of ``freq_ghz``) on the IFG generation grid.
 
-    The bins of each DU are the generation frequencies it transmits
-    (:meth:`~fossil_sim.instrument.DetectorUnit.transmission`), each mapped
-    to its nearest band bin. The gain is that of the bin, so its fluctuation
+    The bins of each DU are the generation frequencies it uses
+    (:func:`~fossil_sim.instrument.generation_mask`), each mapped to its
+    nearest band bin. The gain is that of the bin, so its fluctuation
     is constant within a bin; the offset, ε B_ν(T_inst), is that of the bin
     scaled by B_ν(T_inst) / B_bin(T_inst), exact at every frequency.
     """
-    rc, fraction = config.response, config.instrument.band_edge_fraction
+    rc = config.response
     gain, offset = {}, {}
     for i, du in enumerate(dus):
         bins_ghz = freq_ghz[du.band_mask(freq_ghz)]
-        fine_ghz = generation_freq_ghz[
-            du.transmission(generation_freq_ghz, fraction) > 0
-        ]
+        fine_ghz = generation_freq_ghz[generation_mask(config, du, generation_freq_ghz)]
         if not bins_ghz.size:  # a DU without bins on a narrow grid
             gain[du.name] = np.full(fine_ghz.size, rc.gain[i])
             offset[du.name] = np.zeros(fine_ghz.size)

@@ -3,12 +3,15 @@
 For a DU with output sign s and band mask w(ν), the detected signal at
 optical path difference x is
 
-    P(x) = m Σ_ν w(ν) [I₁(ν) + I₂(ν) + s (I₁(ν) − I₂(ν)) cos(2π ν x / c)] Δν,
+    P(x) = m ∫ w(ν) [I₁(ν) + I₂(ν) + s (I₁(ν) − I₂(ν)) cos(2π ν x / c)] dν,
 
 in MJy/sr × GHz (optical efficiency and étendue not included), with m the
 ``modulation_efficiency`` (provisional, see ``fossil_sim.noise``). The mirror
 position is δ = x / ``opd_per_mirror_position``; the Step2 formula
-cos(4π ν δ / c) corresponds to a factor 2 (TBD with the FTS team).
+cos(4π ν δ / c) corresponds to a factor 2 (TBD with the FTS team). The
+integral is a quadrature on the generation grid (:class:`GenerationWeights`):
+the sum Σ_ν … Δν at the grid points, or the spectrum interpolated by cubics and
+integrated exactly against w(ν) and the cosine.
 
 The batched functions (:func:`du_interferograms`, :func:`differential_spectra`)
 serve the IFG-domain simulation (``ifg.simulate``): the sky of each IFG is
@@ -19,6 +22,9 @@ time between the first and last sample, at −x_max and +x_max
 (:func:`opd_samples_m`): the mirror turns around in the half sample at each end
 of the IFG (TBD — placeholder mirror trajectory).
 """
+
+from collections.abc import Callable
+from dataclasses import dataclass
 
 import numpy as np
 from numba import njit, prange
@@ -118,6 +124,128 @@ def sample_weights(samples_per_ifg: int, grid_per_ifg: int) -> np.ndarray:
     return weights
 
 
+@dataclass(frozen=True)
+class GenerationWeights:
+    """Quadrature of the frequency integral of the IFG of one DU.
+
+    With f(ν) the transmission times the gain and S a spectrum known at the
+    generation-grid points ν_k, ∫ f S dν ≈ ``unmodulated`` · S[band] and
+    ∫ f S cos(2πν x_j / c) dν ≈ (``modulated`` @ S[band])_j. ``band``
+    selects the grid points the DU uses (a slice when contiguous). Depends
+    only on the configuration: built once per DU and reused.
+    """
+
+    band: slice | np.ndarray
+    unmodulated: np.ndarray  # (n_band,), GHz
+    modulated: np.ndarray  # (n_samples, n_band), GHz
+
+
+def midpoint_generation_weights(
+    freq_ghz: np.ndarray,
+    du: DetectorUnit,
+    opd_m: np.ndarray,
+    freq_step_ghz: float | None = None,
+    *,
+    gain: np.ndarray | None = None,
+    transmission: np.ndarray | None = None,
+) -> GenerationWeights:
+    """Midpoint sum: each grid point stands for a band Δν wide.
+
+    Weights Δν f_k and Δν f_k cos(2πν_k x_j / c), f_k the ``transmission``
+    (on the whole grid; default the top-hat band mask, the band points being
+    those where it is positive) times the ``gain`` (on the band points).
+    ``freq_step_ghz`` defaults to the grid spacing; supply it for a single
+    point. Exact when the spectrum is a comb on the grid (the instrument
+    grid, on the fit basis); with top-hat edges the error of a finer grid
+    falls only as Δν.
+    """
+    freq_step_ghz = _frequency_step_ghz(freq_ghz, freq_step_ghz)
+    mask, factor = _band_factor(freq_ghz, du, gain, transmission)
+    factor = freq_step_ghz * factor
+    modulated = modulation_matrix(freq_ghz[mask], opd_m) * factor
+    return GenerationWeights(_band_index(mask), factor, modulated)
+
+
+# Gauss–Legendre order per panel, and panels per shortest period in ν of the
+# modulation, c / x_max
+QUADRATURE_ORDER = 8
+QUADRATURE_PANELS_PER_PERIOD = 16
+
+
+def cubic_generation_weights(
+    freq_ghz: np.ndarray,
+    mask: np.ndarray,
+    opd_m: np.ndarray,
+    factor: Callable[[np.ndarray], np.ndarray],
+    support_ghz: tuple[float, float],
+    breaks_ghz: np.ndarray | None = None,
+) -> GenerationWeights:
+    """Spectrum interpolated by cubics, integrated exactly against f and the cosine.
+
+    Product (Filon-type) integration: between the uniform grid points
+    ν_k ≤ ν < ν_k+1 the spectrum is the cubic through ν_k−1 … ν_k+2 (local
+    Lagrange interpolation, as :func:`sample_weights` in time), S(ν) ≈
+    Σ_k φ_k(ν) S_k, and the weights are ∫ f φ_k dν and
+    ∫ f φ_k cos(2πν x_j / c) dν. ``factor`` is f(ν), the transmission times
+    the gain, non-zero only within ``support_ghz``; ``breaks_ghz`` are the
+    frequencies where it is not smooth (edge ends, gain steps between bins).
+    The integrals are composite Gauss–Legendre on panels bounded by the grid
+    points and the breaks (each piece a smooth function), at most 1 / 16 of
+    the shortest modulation period wide: exact to rounding. ``mask`` selects
+    the grid points used, uniform and covering the support, with one point
+    to spare on each side for a centred stencil (otherwise one-sided at that
+    end; :func:`fossil_sim.instrument.generation_mask`).
+    The error is that of the interpolation, of order Δν⁴ S⁽⁴⁾ for a smooth
+    spectrum: none from the cosine, the edges or the gain.
+    """
+    nodes = np.asarray(freq_ghz)[mask]
+    step = nodes[1] - nodes[0]
+    if not np.allclose(np.diff(nodes), step, rtol=1e-9, atol=0):
+        raise ValueError("cubic quadrature: the DU grid points must be uniform")
+    lo, hi = support_ghz
+    tolerance = 1e-9 * step
+    if nodes.size < 4 or nodes[0] > lo + tolerance or nodes[-1] < hi - tolerance:
+        raise ValueError("cubic quadrature: grid points must cover the support")
+    # panels bounded by the grid points and the breaks, then subdivided
+    breaks = np.empty(0) if breaks_ghz is None else np.asarray(breaks_ghz, float)
+    cuts = np.concatenate([[lo, hi], nodes, breaks])
+    cuts = np.unique(cuts[(cuts >= lo) & (cuts <= hi)])
+    widest = C_LIGHT_M_S / np.abs(opd_m).max() / 1e9 / QUADRATURE_PANELS_PER_PERIOD
+    pieces = np.maximum(1, np.ceil(np.diff(cuts) / widest).astype(int))
+    edges = np.concatenate(
+        [
+            np.linspace(a, b, n, endpoint=False)
+            for a, b, n in zip(cuts[:-1], cuts[1:], pieces, strict=True)
+        ]
+        + [[hi]]
+    )
+    g, wg = np.polynomial.legendre.leggauss(QUADRATURE_ORDER)
+    centre, half = (edges[1:] + edges[:-1]) / 2, np.diff(edges) / 2
+    nu = (centre[:, None] + half[:, None] * g).ravel()
+    w = (half[:, None] * wg).ravel() * factor(nu)
+    # local cubic Lagrange on interval k, from points k − 1 … k + 2
+    k = np.clip(np.floor((nu - nodes[0]) / step).astype(int), 1, nodes.size - 3)
+    u = (nu - nodes[k]) / step
+    basis = (
+        -u * (u - 1) * (u - 2) / 6,
+        (u + 1) * (u - 1) * (u - 2) / 2,
+        -(u + 1) * u * (u - 2) / 2,
+        (u + 1) * u * (u - 1) / 6,
+    )
+    cosine = modulation_matrix(nu, opd_m) * w  # (n_samples, n_nu)
+    unmodulated = np.zeros(nodes.size)
+    modulated = np.zeros((opd_m.size, nodes.size))
+    # nu increases, so k does not decrease: sum each interval with reduceat
+    starts = np.flatnonzero(np.r_[True, k[1:] != k[:-1]])
+    intervals = k[starts]
+    for offset, phi in zip((-1, 0, 1, 2), basis, strict=True):
+        unmodulated[intervals + offset] += np.add.reduceat(w * phi, starts)
+        modulated[:, intervals + offset] += np.add.reduceat(
+            cosine * phi, starts, axis=1
+        )
+    return GenerationWeights(_band_index(mask), unmodulated, modulated)
+
+
 def du_interferograms(
     freq_ghz: np.ndarray,
     port1_mjy_sr: np.ndarray,
@@ -132,41 +260,40 @@ def du_interferograms(
     offset_mjy_sr: np.ndarray | None = None,
     transmission: np.ndarray | None = None,
     constant_window: np.ndarray | None = None,
-    modulation: np.ndarray | None = None,
+    generation_weights: GenerationWeights | None = None,
 ) -> np.ndarray:
     """Interferograms of one DU for a block of IFGs, (n_ifg, n_samples).
 
     ``port1_mjy_sr`` and ``port2_mjy_sr`` are the Port spectra on the sky
     window of each IFG, (n_ifg, n_window, n_freq); ``weights`` maps the window
     to the samples (:func:`sample_weights`). Same units as :func:`interferogram`.
-    ``freq_step_ghz`` defaults to the grid spacing; supply it for a single bin.
-    ``transmission`` (on the whole grid, default: the top-hat
-    :meth:`~fossil_sim.instrument.DetectorUnit.band_mask`) weights both terms;
-    the band bins are those where it is positive. ``gain`` and
-    ``offset_mjy_sr`` (on the band bins) give the DU response of
+    The frequency integral is the quadrature ``generation_weights``
+    (:class:`GenerationWeights`, which holds the transmission and the gain);
+    when not given, the midpoint sum of :func:`midpoint_generation_weights`
+    with ``freq_step_ghz`` (default: the grid spacing; supply it for a single
+    bin), ``transmission`` (on the whole grid, default: the top-hat
+    :meth:`~fossil_sim.instrument.DetectorUnit.band_mask`, the band points
+    being those where it is positive) and ``gain`` (on the band points).
+    ``offset_mjy_sr`` (on the band points) is the DU offset of
     :mod:`fossil_sim.response`: modulated amplitude g (s (I₁ − I₂) + o), and
     g also on the unmodulated term. ``constant_window`` flags the IFGs whose
     Port spectra do not change over the window (detected when not given).
-    ``modulation`` is :func:`modulation_matrix` on the band bins (computed
-    when not given): it depends only on the configuration, pass it to reuse it.
     """
-    mask, factor = _band_factor(freq_ghz, du, gain, transmission)
-    freq_step_ghz = _frequency_step_ghz(freq_ghz, freq_step_ghz)
-    band = _band_index(mask)
+    if generation_weights is None:
+        generation_weights = midpoint_generation_weights(
+            freq_ghz, du, opd_m, freq_step_ghz, gain=gain, transmission=transmission
+        )
+    band = generation_weights.band
     port1, port2 = port1_mjy_sr[..., band], port2_mjy_sr[..., band]
-    total = port1 @ factor + port2 @ factor
+    total = (port1 + port2) @ generation_weights.unmodulated
     difference = port1 - port2  # (n_ifg, n_window, n_band)
     if offset_mjy_sr is not None:
         difference += du.output_sign * offset_mjy_sr
-    difference *= factor
     modulated = _interpolated_modulation(
-        difference,
-        _band_modulation(modulation, freq_ghz, mask, opd_m),
-        weights,
-        constant_window,
+        difference, generation_weights.modulated, weights, constant_window
     )
     ifgs = total @ weights.T + du.output_sign * modulated
-    return modulation_efficiency * freq_step_ghz * ifgs
+    return modulation_efficiency * ifgs
 
 
 def static_basis_interferograms(
@@ -177,20 +304,24 @@ def static_basis_interferograms(
     *,
     gain: np.ndarray | None = None,
     transmission: np.ndarray | None = None,
-    modulation: np.ndarray | None = None,
+    generation_weights: GenerationWeights | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """IFG terms of each basis spectrum U_k(ν) of the Static sky, for one DU.
 
-    ``spectra`` is (n_freq, K). Returns the modulated term Σ_ν cos(2πνx/c)
-    f(ν) U_k(ν), (n_samples, K), and the unmodulated one Σ_ν f(ν) U_k(ν),
-    (K,), with f the transmission times the gain (as in
-    :func:`du_interferograms`, without m Δν). Computed once per cycle, they
-    replace the sum over the frequencies in :func:`du_interferograms_low_rank`.
+    ``spectra`` is (n_freq, K). Returns the modulated term ∫ cos(2πνx/c)
+    f(ν) U_k(ν) dν, (n_samples, K), and the unmodulated one ∫ f(ν) U_k(ν) dν,
+    (K,), with f the transmission times the gain and the integral the
+    quadrature ``generation_weights`` (as in :func:`du_interferograms`,
+    midpoint from ``gain`` and ``transmission`` when not given; without m).
+    Computed once per cycle, they replace the frequency integral in
+    :func:`du_interferograms_low_rank`.
     """
-    mask, factor = _band_factor(freq_ghz, du, gain, transmission)
-    band = spectra[mask] * factor[:, None]
-    modulation = _band_modulation(modulation, freq_ghz, mask, opd_m)
-    return modulation @ band, band.sum(axis=0)
+    if generation_weights is None:
+        generation_weights = midpoint_generation_weights(
+            freq_ghz, du, opd_m, gain=gain, transmission=transmission
+        )
+    band = spectra[generation_weights.band]
+    return generation_weights.modulated @ band, generation_weights.unmodulated @ band
 
 
 def du_interferograms_low_rank(
@@ -210,7 +341,7 @@ def du_interferograms_low_rank(
     gain: np.ndarray | None = None,
     offset_mjy_sr: np.ndarray | None = None,
     transmission: np.ndarray | None = None,
-    modulation: np.ndarray | None = None,
+    generation_weights: GenerationWeights | None = None,
 ) -> np.ndarray:
     """Interferograms of one DU, (n_ifg, n_samples), Static sky in a low-rank basis.
 
@@ -220,22 +351,23 @@ def du_interferograms_low_rank(
     the amplitudes a_k on the window of each IFG, ``static_window`` (n_ifg,
     n_window, K). ``sky_sign`` is (Port 1 on sky) − (Port 2 on
     sky) and ``sky_ports`` their sum; ``basis`` comes from
-    :func:`static_basis_interferograms` with the same gain and transmission.
+    :func:`static_basis_interferograms` with the same quadrature.
     Equal to :func:`du_interferograms` on the full Port spectra, at a cost per
     sample proportional to K instead of the number of band frequencies.
-    ``modulation`` as in :func:`du_interferograms`.
+    ``generation_weights`` (or ``freq_step_ghz``, ``gain`` and
+    ``transmission``) as in :func:`du_interferograms`.
     """
-    mask, factor = _band_factor(freq_ghz, du, gain, transmission)
-    freq_step_ghz = _frequency_step_ghz(freq_ghz, freq_step_ghz)
-    band = _band_index(mask)
+    if generation_weights is None:
+        generation_weights = midpoint_generation_weights(
+            freq_ghz, du, opd_m, freq_step_ghz, gain=gain, transmission=transmission
+        )
+    band = generation_weights.band
     port1, port2 = port1_mjy_sr[:, band], port2_mjy_sr[:, band]
-    total = port1 @ factor + port2 @ factor
+    total = (port1 + port2) @ generation_weights.unmodulated
     difference = port1 - port2
     if offset_mjy_sr is not None:
         difference += du.output_sign * offset_mjy_sr
-    difference *= factor
-    modulation = _band_modulation(modulation, freq_ghz, mask, opd_m)
-    modulated = difference @ modulation.T
+    modulated = difference @ generation_weights.modulated.T
     # Static sky, only on the IFGs with a Port on the sky
     rows = np.flatnonzero(sky_ports)
     sky_row = np.full(len(total), -1)
@@ -257,7 +389,7 @@ def du_interferograms_low_rank(
         unmodulated,
         varying,
         float(du.output_sign),
-        modulation_efficiency * freq_step_ghz,
+        modulation_efficiency,
         ifgs,
     )
     return ifgs
@@ -305,18 +437,6 @@ def _low_rank_kernel(
                     static += weights[j, w] * unmodulated[r, w]
                 value += sky_ports[i] * static + sign * sky_sign[i] * varying[r, j]
             out[i, j] = scale * value
-
-
-def _band_modulation(
-    modulation: np.ndarray | None,
-    freq_ghz: np.ndarray,
-    mask: np.ndarray,
-    opd_m: np.ndarray,
-) -> np.ndarray:
-    """``modulation`` if given, else :func:`modulation_matrix` on the band bins."""
-    if modulation is None:
-        return modulation_matrix(freq_ghz[mask], opd_m)
-    return modulation
 
 
 def _band_factor(

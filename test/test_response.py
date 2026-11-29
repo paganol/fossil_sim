@@ -13,7 +13,12 @@ from fossil_sim.response import (
     nominal_response,
     true_response,
 )
-from fossil_sim.simulation import SignalModel, build_ifg_table, run_simulation
+from fossil_sim.simulation import (
+    SignalModel,
+    build_ifg_table,
+    generation_weights,
+    run_simulation,
+)
 from fossil_sim.spectra import blackbody_mjy_sr
 
 GAIN = (1.02, 0.97, 1.05, 0.99)
@@ -129,6 +134,18 @@ def test_true_calibration_recovers_the_ideal_sky(config, orbit, table, simulate)
         ideal.ifg_response = generation_response(
             ideal.config, ideal.freq_ghz, ideal.response, ideal.sky_freq_ghz, ideal.dus
         )
+        ideal.generation_weights = {
+            du.name: generation_weights(
+                ideal.config,
+                du,
+                ideal.freq_ghz,
+                ideal.sky_freq_ghz,
+                ideal.opd_m,
+                ideal.response.gain[du.name],
+                ideal.ifg_response.gain[du.name],
+            )
+            for du in ideal.dus
+        }
     model = SignalModel(response_config(config, "true", simulate=simulate), orbit)
     reference, sky_reference, _ = ideal.compute(table)
     measured, sky, _ = model.compute(table)

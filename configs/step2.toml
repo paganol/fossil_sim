@@ -202,3 +202,8 @@ sky_variation = true                      # with simulate: Static sky follows th
 # Max below Nyquist, c / (2 OPD step) = 3830 GHz at baseline. Example:
 # generation_freq_step_ghz = 3.0
 # generation_freq_max_ghz = 3825.0
+# Quadrature of the frequency integral on the generation grid: "midpoint" (default) sums
+# the grid points (error falling only as the step at top-hat edges); "cubic" interpolates
+# the spectrum by cubics and integrates it exactly against transmission × gain × cosine
+# (error ∝ step⁴, any step: 15 GHz beats a 0.5 GHz midpoint grid; docs: Interferogram)
+# generation_quadrature = "cubic"
