@@ -14,6 +14,7 @@ from fossil_sim.ifg import (
     interferogram,
     mirror_positions_m,
     modulation_matrix,
+    nyquist_frequency_ghz,
     opd_samples_m,
     sample_weights,
 )
@@ -417,3 +418,73 @@ def test_widened_fit_basis_is_exact_on_the_fit_basis(config):
             band_edge_width_ghz=30.0,
         )
         assert np.abs(const[mask]).max() < 1e-9
+
+
+def test_fit_basis_choices(config):
+    """band: the band bins; support: the default; nyquist: every bin up to Nyquist."""
+    freq_ghz = frequency_grid_ghz(config.instrument)
+    opd_m = opd_samples_m(config.ifg)
+    lf, hf = detector_units(config.instrument)[:2]
+    nyquist = nyquist_frequency_ghz(opd_m)
+    assert nyquist == pytest.approx(3832.5)  # matched x_max, 512 samples
+    for du in (lf, hf):
+        band = freq_ghz[du.band_mask(freq_ghz)]
+        np.testing.assert_array_equal(
+            fit_frequencies_ghz(freq_ghz, du, 40.0, basis="band"), band
+        )
+        full = fit_frequencies_ghz(freq_ghz, du, basis="nyquist", nyquist_ghz=nyquist)
+        np.testing.assert_allclose(full, np.arange(15.0, 3826.0, 15.0))
+        assert np.all(np.isin(band, full))
+    np.testing.assert_array_equal(
+        differential_spectrum_solver(freq_ghz, hf, opd_m, 0.5, fit_basis="support"),
+        differential_spectrum_solver(freq_ghz, hf, opd_m, 0.5),
+    )
+    with pytest.raises(ValueError, match="unknown fit basis"):
+        fit_frequencies_ghz(freq_ghz, hf, basis="dft")
+    with pytest.raises(ValueError, match="needs nyquist_ghz"):
+        fit_frequencies_ghz(freq_ghz, hf, basis="nyquist")
+
+
+@pytest.mark.parametrize("du_index", [0, 1])
+def test_nyquist_fit_basis_is_the_fft_of_the_samples(config, du_index):
+    """x_max = c / (2Δν): the full cosine basis is the real DFT of length N − 1
+    of the samples (end samples averaged, coinciding periodically), so the
+    nyquist solver equals ducc0's FFT."""
+    import ducc0
+
+    freq_ghz = frequency_grid_ghz(config.instrument)
+    opd_m = opd_samples_m(config.ifg)
+    du = detector_units(config.instrument)[du_index]
+    m, step = 0.5, config.instrument.freq_step_ghz
+    solver = differential_spectrum_solver(freq_ghz, du, opd_m, m, fit_basis="nyquist")
+    ifgs = np.random.default_rng(3).standard_normal((4, opd_m.size))
+    length = opd_m.size - 1
+    periodic = ifgs[:, :length].copy()
+    periodic[:, 0] = (ifgs[:, 0] + ifgs[:, -1]) / 2
+    spectrum = ducc0.fft.r2c(periodic, axes=(1,))
+    k = np.round(freq_ghz[du.band_mask(freq_ghz)] / step).astype(int)
+    # x_j = x_max (−1 + 2j / (N − 1)): phase (−1)^k from the scan start
+    expected = 2 / length * np.real(spectrum[:, k] * (-1.0) ** k) / (step * m)
+    np.testing.assert_allclose(ifgs @ solver.T, expected, rtol=0, atol=1e-12)
+
+
+def test_fit_basis_reaches_the_solvers_of_the_simulation(config):
+    from dataclasses import replace
+
+    from fossil_sim.noise import ifg_solvers
+
+    freq_ghz = frequency_grid_ghz(config.instrument)
+    opd_m = opd_samples_m(config.ifg)
+    dus = detector_units(config.instrument)
+    cfg = replace(config, ifg=replace(config.ifg, simulate=True, fit_basis="nyquist"))
+    solvers = ifg_solvers(cfg, freq_ghz, dus)
+    for du in dus:
+        expected = differential_spectrum_solver(
+            freq_ghz,
+            du,
+            opd_m,
+            cfg.noise.modulation_efficiency,
+            freq_step_ghz=config.instrument.freq_step_ghz,
+            fit_basis="nyquist",
+        )
+        np.testing.assert_array_equal(solvers[du.name], expected)

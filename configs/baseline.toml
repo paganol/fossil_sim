@@ -220,3 +220,7 @@ apodization = "none"                      # IFG domain: apodization of the sampl
                                           # "kaiser" (docs: Interferogram)
 kaiser_beta = 6.0                         # β of apodization = "kaiser": 0 = none, larger =
                                           # wider line shape, lower sidelobes
+fit_basis = "support"                     # IFG domain: cosines of the spectrum fit, "support"
+                                          # (bins covering the transmission) | "band" (band
+                                          # bins only, before #48) | "nyquist" (all bins up to
+                                          # Nyquist: the FFT of the samples; docs: Interferogram)
