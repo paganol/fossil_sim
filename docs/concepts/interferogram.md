@@ -31,14 +31,23 @@ $$
 \Delta\nu = \frac{c}{2\,x_\mathrm{max}},
 $$
 
-so 15 GHz bins need $x_\mathrm{max} = 10$ mm. Sampling the highest frequency
+so 15 GHz bins need $x_\mathrm{max} = c/(2 \times 15\ \mathrm{GHz})$ =
+9.993 mm, the baseline value. With $x_\mathrm{max}$ matched to the bins the
+cosines of the bin centres are a discrete Fourier basis of the samples (a
+real DFT of odd length $N - 1$, the end samples coinciding periodically): the
+full basis up to Nyquist is orthogonal under the trapezoidal weights and
+equals the FFT of the samples. The least squares does not need it (it is
+exact on its basis for any $x_\mathrm{max} \ge c/2\Delta\nu$), and the
+earlier 10 mm, a resolution of 14.99 GHz, gave the same spectra to within
+about 10 % of their errors ($10^{-4}$–$10^{-2}$ of the largest bin), the same
+noise and neighbour correlation (0.003). Sampling the highest frequency
 $\nu_\mathrm{max}$ without aliasing requires an OPD step
 
 $$
 \Delta x \le \frac{c}{2\,\nu_\mathrm{max}} = 75\ \mu\mathrm{m}\ \text{at 2 THz};
 $$
 
-the baseline uses 512 samples, a step of 39 µm.
+the baseline uses 512 samples, a step of 39.1 µm.
 
 ## Spectrum recovery
 
@@ -172,7 +181,7 @@ over $\nu$ is a quadrature (below). The fit stays on the instrument bins.
 Both keys are off in the baseline (the generation grid is the instrument
 grid); with the default cubic quadrature a typical choice is
 $\delta\nu$ = 15 GHz (5 GHz for a margin) up to 3825 GHz, below the Nyquist
-frequency of the OPD sampling ($c / 2\Delta x$ = 3830 GHz at baseline),
+frequency of the OPD sampling ($c / 2\Delta x$ = 3832.5 GHz at baseline),
 checked by the configuration. The midpoint sum needed far finer grids
 (3 GHz or less).
 

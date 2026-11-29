@@ -8,6 +8,17 @@ tagged releases.
 
 Changes on `main` that are not in a release yet.
 
+- `ifg.max_opd_m` = c / (2 × 15 GHz) = 9.993 mm in `baseline.toml` and
+  `step2.toml` (was 10 mm), so the resolution c / (2 x_max) equals the
+  15 GHz bins exactly instead of 14.99 GHz. The cosines of the bins are then
+  a discrete Fourier basis of the samples: the full basis up to Nyquist
+  (now 3832.5 GHz) is orthogonal under the trapezoidal weights, condition
+  number 2.41 → 1.44, and equals the FFT of the samples. The least-squares
+  spectra hardly change (same errors to about 10 %, same noise and
+  neighbour correlation). Mirror stroke c / (4 × 15 GHz) = 4.997 mm.
+  **Changed results:** IFG-domain runs, slightly; the spectral domain does
+  not use `max_opd_m`.
+
 - Band edges set by their width in GHz: `instrument.band_edge_width_ghz`
   replaces `instrument.band_edge_fraction` (a config with the old key is
   refused with a message naming the new one). Each cosine edge is

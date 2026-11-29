@@ -186,9 +186,10 @@ save_tod = false                          # one HDF5 file per Cooler cycle when 
 # Ideal-FTS interferogram, modulation cos(2π ν x / c)
 # with x the optical path difference (OPD): spectral resolution c / (2 x_max),
 # Nyquist sampling of ν_max needs an OPD step <= c / (2 ν_max) (checked with simulate).
-max_opd_m = 0.01                          # TBD — placeholder: c / (2 × 15 GHz), matches freq_step_ghz
+max_opd_m = 0.009993081933333333        # TBD — placeholder: c / (2 × 15 GHz) = 9.993 mm, so the
+                                          # resolution c / (2 x_max) is freq_step_ghz exactly
 samples_per_ifg = 512                     # TBD — placeholder: symmetric scan −x_max..+x_max,
-                                          # step 39 µm < c / (2 × 2000 GHz) = 75 µm
+                                          # step 39.1 µm < c / (2 × 2000 GHz) = 75 µm
 opd_per_mirror_position = 2.0             # TBD — OPD / mirror displacement; 2 from the Step2
                                           # formula cos(4π ν δ / c); 4 if both rooftops move (PIXIE-like)
 simulate = false                          # false: spectral domain (sky + Gaussian noise per bin);
@@ -199,7 +200,7 @@ sky_variation = true                      # with simulate: Static sky follows th
 # Generation grid (both or neither; default: the instrument grid, IFGs exact on the fit
 # basis). IFGs generated on k × step up to max (the points the bands need) and fitted on the
 # instrument bins: bin averaging, leakage and out-of-band signal (docs: Interferogram).
-# Max below Nyquist, c / (2 OPD step) = 3830 GHz at baseline. Example:
+# Max below Nyquist, c / (2 OPD step) = 3832.5 GHz at baseline. Example:
 # generation_freq_step_ghz = 15.0
 # generation_freq_max_ghz = 3825.0
 # Quadrature of the frequency integral on the generation grid (acts only with it):
