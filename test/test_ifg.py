@@ -55,7 +55,9 @@ def test_ifg_round_trip_and_output_signs(config):
 
 def test_mirror_positions_follow_opd_factor(config):
     # Step2 formula cos(4π ν δ / c): δ_max = c / (4 Δν) = 5 mm for 15 GHz bins
-    assert np.max(mirror_positions_m(config.ifg)) == 0.005
+    assert np.max(mirror_positions_m(config.ifg)) == pytest.approx(
+        299792458.0 / (4 * 15e9), rel=1e-12
+    )
     assert np.allclose(mirror_positions_m(config.ifg) * 2, opd_samples_m(config.ifg))
 
 
