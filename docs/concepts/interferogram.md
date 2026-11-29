@@ -299,6 +299,24 @@ fraction gave edges far too sharp at the bottom and very wide at the top
 almost nothing from it. Band edges and the generation grid act only in
 the IFG domain; the spectral domain keeps one value per bin and top-hat bands.
 
+A measured or designed filter can replace this band model:
+`instrument.filter_lf_path` and `filter_hf_path` name two-column text files
+(frequency in GHz, transmission in [0, 1], `#` comments), one for the LF and
+one for the HF DUs, shared by the L and R outputs
+({mod}`fossil_sim.filters`, {class}`fossil_sim.instrument.Transmission`).
+Between the tabulated points the transmission is interpolated by PCHIP,
+monotone piecewise cubics: $C^1$, with no overshoot, so it stays in [0, 1]
+and does not ring at steep edges; outside the table it is 0. Every node that
+needs the transmission evaluates the interpolant: the generation-grid points
+of the midpoint sum, the Gauss–Legendre nodes of the cubic quadrature (whose
+panels break at the tabulated points, each a cubic piece, so the integral
+stays exact), the photon-NEP integral and the support that sets the fit
+basis (from the last zero point before the transmitted band to the first
+after it). The band of each DU still selects the bins of its spectrum. The
+files are hashed into the provenance of the run (`filter_lf_sha256`,
+`filter_hf_sha256`); tabulating the cosine edges every 0.1 GHz reproduces
+`band_edge_width_ghz` to $10^{-6}$ (`test/test_filters.py`).
+
 The size of these effects, measured on the Isotropic backgrounds alone (no
 Static sky, no zodiacal light, no noise), in science IFGs of the first cycle,
 generation grid of 3 GHz up to 3825 GHz with the midpoint sum

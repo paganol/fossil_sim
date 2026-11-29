@@ -19,6 +19,7 @@ import healpy as hp
 from astropy.time import Time
 
 from .constants import C_LIGHT_M_S
+from .filters import file_sha256, load_filter_curve
 from .version import __version__
 
 MODES = ("B00", "B01", "B10", "B11")
@@ -151,6 +152,11 @@ class InstrumentConfig:
     beam_fwhm_deg: float
     # width in GHz of each cosine band edge, 0 = top-hat (IFG domain only)
     band_edge_width_ghz: float = 0.0
+    # external filter curves (two-column text: GHz, transmission) of the LF
+    # and HF DUs, replacing their band model (IFG domain only); relative paths
+    # from the directory of the config file
+    filter_lf_path: str | None = None
+    filter_hf_path: str | None = None
 
 
 @dataclass(frozen=True)
@@ -350,12 +356,37 @@ class Config:
                 git_sha += "-dirty"
         except (OSError, subprocess.CalledProcessError):
             git_sha = "unknown"
-        return {
+        result = {
             "config_hash": self.hash(),
             "config_path": self.source_path,
             "fossil_sim_version": __version__,
             "git_sha": git_sha,
         }
+        # the config names the filter files, their content is hashed here
+        for kind in FILTER_KINDS:
+            path = filter_curve_path(self, kind)
+            if path is not None:
+                result[f"filter_{kind}_sha256"] = file_sha256(path)
+        return result
+
+
+# DU kinds that take an external filter curve (instrument.filter_<kind>_path)
+FILTER_KINDS = ("lf", "hf")
+
+
+def filter_curve_path(config: "Config", kind: str) -> Path | None:
+    """Path of the ``kind`` ("lf" or "hf") filter curve, or None.
+
+    Relative paths are taken from the directory of the config file (the
+    working directory for a config without a file).
+    """
+    value = getattr(config.instrument, f"filter_{kind}_path")
+    if value is None:
+        return None
+    path = Path(value).expanduser()
+    if not path.is_absolute() and config.source_path is not None:
+        path = Path(config.source_path).parent / path
+    return path
 
 
 def _build(cls, values: dict):
@@ -443,6 +474,7 @@ def validate(config: Config) -> None:
         raise ValueError(
             "ifg.samples_per_ifg too few to sample instrument.freq_max_ghz"
         )
+    _validate_filter_curves(config)
     _validate_generation_grid(config, opd_step_m)
     if config.ifg.apodization not in APODIZATIONS:
         raise ValueError(f"ifg.apodization must be one of {APODIZATIONS}")
@@ -602,6 +634,31 @@ def cubic_stencil_range(lo_ghz: float, hi_ghz: float, step: float) -> tuple[int,
     return k_lo, k_hi
 
 
+def _validate_filter_curves(config: Config) -> None:
+    """Filter curves: readable, valid, transmitting in the band of their DUs."""
+    inst = config.instrument
+    bands = {
+        "lf": (inst.band_min_ghz, inst.dichroic_split_ghz),
+        "hf": (inst.dichroic_split_ghz, inst.band_max_ghz),
+    }
+    for kind, (band_lo, band_hi) in bands.items():
+        path = filter_curve_path(config, kind)
+        if path is None:
+            continue
+        if not path.is_file():
+            raise ValueError(f"instrument.filter_{kind}_path: no file {path}")
+        try:
+            curve = load_filter_curve(path)
+        except ValueError as error:
+            raise ValueError(f"instrument.filter_{kind}_path: {error}") from error
+        support_lo, support_hi = curve.support_ghz()
+        if support_hi <= band_lo or support_lo >= band_hi:
+            raise ValueError(
+                f"instrument.filter_{kind}_path: the filter does not transmit in "
+                f"the {kind.upper()} band, {band_lo:g}–{band_hi:g} GHz"
+            )
+
+
 def _validate_generation_grid(config: Config, opd_step_m: float) -> None:
     """IFG generation grid and band edges (docs: Interferogram)."""
     ifg, inst = config.ifg, config.instrument
@@ -633,10 +690,8 @@ def _validate_generation_grid(config: Config, opd_step_m: float) -> None:
                 "ifg.generation_freq_max_ghz must be >= instrument.freq_max_ghz"
             )
         if cubic:
-            w = inst.band_edge_width_ghz
-            k_lo, k_hi = cubic_stencil_range(
-                inst.band_min_ghz - w / 2, inst.band_max_ghz + w / 2, step
-            )
+            lo, hi = _transmitted_range_ghz(config)
+            k_lo, k_hi = cubic_stencil_range(lo, hi, step)
             # grid points at or beyond both ends of the transmitted band (one
             # more on each side when available, for a centred stencil)
             if k_lo + 1 < 1 or (k_hi - 1) * step > max_ghz * (1 + 1e-12):
@@ -651,10 +706,14 @@ def _validate_generation_grid(config: Config, opd_step_m: float) -> None:
                 "ifg.generation_freq_max_ghz above the Nyquist frequency of the "
                 "OPD sampling, c / (2 OPD step)"
             )
-    if not ifg.simulate and (step is not None or inst.band_edge_width_ghz > 0):
+    filters = inst.filter_lf_path is not None or inst.filter_hf_path is not None
+    if not ifg.simulate and (
+        step is not None or inst.band_edge_width_ghz > 0 or filters
+    ):
         warnings.warn(
-            "ifg.generation_freq_* and instrument.band_edge_width_ghz act only in "
-            "the IFG domain (ifg.simulate = true): ignored in the spectral domain",
+            "ifg.generation_freq_*, instrument.band_edge_width_ghz and the filter "
+            "curves act only in the IFG domain (ifg.simulate = true): ignored in "
+            "the spectral domain (the filter curves still enter the photon NEP)",
             stacklevel=3,
         )
     w = inst.band_edge_width_ghz
@@ -664,3 +723,18 @@ def _validate_generation_grid(config: Config, opd_step_m: float) -> None:
             "instrument.band_edge_width_ghz must be >= 0, below 2 band_min_ghz "
             "(transmission above 0 GHz), with non-overlapping edges"
         )
+
+
+def _transmitted_range_ghz(config: Config) -> tuple[float, float]:
+    """Lowest and highest frequency any DU transmits (band edges or filter curves)."""
+    inst = config.instrument
+    w = inst.band_edge_width_ghz
+    ranges = {
+        "lf": (inst.band_min_ghz - w / 2, inst.dichroic_split_ghz + w / 2),
+        "hf": (inst.dichroic_split_ghz - w / 2, inst.band_max_ghz + w / 2),
+    }
+    for kind in FILTER_KINDS:
+        path = filter_curve_path(config, kind)
+        if path is not None:
+            ranges[kind] = load_filter_curve(path).support_ghz()
+    return min(r[0] for r in ranges.values()), max(r[1] for r in ranges.values())

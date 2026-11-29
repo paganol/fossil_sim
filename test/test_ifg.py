@@ -326,14 +326,16 @@ def test_fit_basis_covers_the_transmission_support(config):
         )
     # 40 GHz edges: support 180–2020 GHz (HF) and 10–220 GHz (LF)
     np.testing.assert_allclose(
-        fit_frequencies_ghz(freq_ghz, hf, 40.0), np.arange(180.0, 2026.0, 15.0)
+        fit_frequencies_ghz(freq_ghz, hf, hf.support_ghz(40.0)),
+        np.arange(180.0, 2026.0, 15.0),
     )
     np.testing.assert_allclose(
-        fit_frequencies_ghz(freq_ghz, lf, 40.0), np.arange(15.0, 226.0, 15.0)
+        fit_frequencies_ghz(freq_ghz, lf, lf.support_ghz(40.0)),
+        np.arange(15.0, 226.0, 15.0),
     )
     opd_m = opd_samples_m(config.ifg)
     np.testing.assert_array_equal(
-        differential_spectrum_solver(freq_ghz, hf, opd_m, band_edge_width_ghz=0.0),
+        differential_spectrum_solver(freq_ghz, hf, opd_m, support_ghz=None),
         differential_spectrum_solver(freq_ghz, hf, opd_m),
     )
 
@@ -384,7 +386,10 @@ def test_widened_fit_basis_removes_the_edge_leakage(config):
     error = {}
     for name, width_ghz in (("band", 0.0), ("wide", edge)):
         solver = differential_spectrum_solver(
-            freq_ghz, hf, opd_m, band_edge_width_ghz=width_ghz
+            freq_ghz,
+            hf,
+            opd_m,
+            support_ghz=hf.support_ghz(width_ghz) if width_ghz else None,
         )
         error[name] = np.abs(ifg @ solver.T - expected)[mid].max() / expected.max()
         error[name + " noise"] = np.sqrt((solver**2).sum(axis=1))
@@ -403,7 +408,7 @@ def test_widened_fit_basis_is_exact_on_the_fit_basis(config):
     for name in ("none", "norton_beer_medium"):
         plain = differential_spectrum(freq_ghz, ifg, hf, opd_m, apodization="none")
         wide = differential_spectrum(
-            freq_ghz, ifg, hf, opd_m, apodization=name, band_edge_width_ghz=30.0
+            freq_ghz, ifg, hf, opd_m, apodization=name, support_ghz=hf.support_ghz(30.0)
         )
         mask = hf.band_mask(freq_ghz)
         if name == "none":
@@ -415,7 +420,7 @@ def test_widened_fit_basis_is_exact_on_the_fit_basis(config):
             hf,
             opd_m,
             apodization=name,
-            band_edge_width_ghz=30.0,
+            support_ghz=hf.support_ghz(30.0),
         )
         assert np.abs(const[mask]).max() < 1e-9
 
@@ -430,7 +435,7 @@ def test_fit_basis_choices(config):
     for du in (lf, hf):
         band = freq_ghz[du.band_mask(freq_ghz)]
         np.testing.assert_array_equal(
-            fit_frequencies_ghz(freq_ghz, du, 40.0, basis="band"), band
+            fit_frequencies_ghz(freq_ghz, du, du.support_ghz(40.0), basis="band"), band
         )
         full = fit_frequencies_ghz(freq_ghz, du, basis="nyquist", nyquist_ghz=nyquist)
         np.testing.assert_allclose(full, np.arange(15.0, 3826.0, 15.0))

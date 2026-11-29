@@ -13,8 +13,10 @@ from .config import (
     Config,
     InstrumentConfig,
     cubic_stencil_range,
+    filter_curve_path,
     uses_cubic_quadrature,
 )
+from .filters import FilterCurve, load_filter_curve
 
 # Tolerance, in bins, on (max - min) / step when counting the grid bins
 GRID_TOLERANCE = 1e-9
@@ -67,6 +69,60 @@ class DetectorUnit:
         )
 
 
+@dataclass(frozen=True)
+class Transmission:
+    """Transmission T(ν) of a DU: its band with cosine edges, or a filter curve.
+
+    Without ``curve`` the band of ``du`` with cosine edges ``edge_width_ghz``
+    wide (:meth:`DetectorUnit.transmission`, 0 = top-hat); with ``curve`` the
+    tabulated filter (:class:`fossil_sim.filters.FilterCurve`), which
+    replaces the band model (the band of ``du`` still selects the bins of its
+    spectrum).
+    """
+
+    du: DetectorUnit
+    edge_width_ghz: float = 0.0
+    curve: FilterCurve | None = None
+
+    def __call__(self, freq_ghz: np.ndarray) -> np.ndarray:
+        if self.curve is not None:
+            return self.curve(freq_ghz)
+        return self.du.transmission(freq_ghz, self.edge_width_ghz)
+
+    @property
+    def is_top_hat(self) -> bool:
+        """The band mask: no transmission outside the band bins."""
+        return self.curve is None and self.edge_width_ghz == 0
+
+    def support_ghz(self) -> tuple[float, float]:
+        """Frequencies between which T can be non-zero."""
+        if self.curve is not None:
+            return self.curve.support_ghz()
+        return self.du.support_ghz(self.edge_width_ghz)
+
+    def breaks_ghz(self) -> np.ndarray:
+        """Frequencies where T is not smooth."""
+        if self.curve is not None:
+            return self.curve.breaks_ghz()
+        return self.du.transmission_breaks_ghz(self.edge_width_ghz)
+
+
+def du_transmission(config: Config, du: DetectorUnit) -> Transmission:
+    """Transmission of ``du``: the LF or HF filter curve if configured, else its band.
+
+    ``instrument.filter_lf_path`` / ``filter_hf_path`` (shared by the L and
+    R DUs), else the band with ``instrument.band_edge_width_ghz`` edges.
+    """
+    path = filter_curve_path(config, du_kind(du))
+    curve = None if path is None else load_filter_curve(path)
+    return Transmission(du, config.instrument.band_edge_width_ghz, curve)
+
+
+def du_kind(du: DetectorUnit) -> str:
+    """``"lf"`` or ``"hf"``, from the DU name (LF-L, HF-L, LF-R, HF-R)."""
+    return du.name.split("-")[0].lower()
+
+
 def frequency_grid_ghz(config: InstrumentConfig) -> np.ndarray:
     """Frequency bin centres ``min + k step`` below ``max`` (excluded).
 
@@ -116,17 +172,17 @@ def generation_mask(
 ) -> np.ndarray:
     """Points of the generation grid ``freq_ghz`` that the IFG of ``du`` uses.
 
-    ``midpoint`` quadrature, or no generation grid: where the DU transmits.
-    ``cubic`` on a generation grid: the points
+    ``midpoint`` quadrature, or no generation grid: where the DU transmits
+    (:func:`du_transmission`). ``cubic`` on a generation grid: the points
     k × step of :func:`fossil_sim.config.cubic_stencil_range` over the
     support of the transmission, one beyond each end of the transmitted band
     where the grid has it.
     """
-    width_ghz = config.instrument.band_edge_width_ghz
+    transmission = du_transmission(config, du)
     if not uses_cubic_quadrature(config.ifg):
-        return du.transmission(freq_ghz, width_ghz) > 0
+        return transmission(freq_ghz) > 0
     step = config.ifg.generation_freq_step_ghz
-    k_lo, k_hi = cubic_stencil_range(*du.support_ghz(width_ghz), step)
+    k_lo, k_hi = cubic_stencil_range(*transmission.support_ghz(), step)
     k = np.round(np.asarray(freq_ghz) / step)
     return (k >= k_lo) & (k <= k_hi)  # clipped to the grid (k >= 1, <= max)
 

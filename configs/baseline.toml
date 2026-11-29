@@ -79,6 +79,12 @@ band_edge_width_ghz = 0.0                 # TBD — top-hat bands; > 0: cosine e
                                           # (e.g. 30, placeholder until the filter
                                           # specifications; < 2 band_min); IFG domain only
                                           # (docs: Interferogram)
+# External filter curves of the LF and HF DUs (shared by L and R), replacing their band
+# model: two-column text files, frequency in GHz and transmission in [0, 1], interpolated
+# by PCHIP (0 outside the table); relative to this file; IFG domain only, plus the photon
+# NEP (docs: Interferogram). Example:
+# filter_lf_path = "filters/lf.txt"
+# filter_hf_path = "filters/hf.txt"
 
 [sky]
 # Isotropic backgrounds (CONTEXT.md), evaluated per IFG with the exact Boost

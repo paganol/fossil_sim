@@ -36,6 +36,7 @@ from .input_sky import (
 from .instrument import (
     DetectorUnit,
     detector_units,
+    du_transmission,
     frequency_grid_ghz,
     generation_mask,
     sky_frequency_grid_ghz,
@@ -169,7 +170,7 @@ def generation_weights(
     integrated exactly against the transmission and the gain, constant over
     each instrument bin of ``freq_ghz`` (``bin_gain`` on the DU bins).
     """
-    width_ghz = config.instrument.band_edge_width_ghz
+    transmission = du_transmission(config, du)
     mask = generation_mask(config, du, generation_freq_ghz)
     if not uses_cubic_quadrature(config.ifg):
         step = config.ifg.generation_freq_step_ghz
@@ -179,22 +180,22 @@ def generation_weights(
             opd_m,
             config.instrument.freq_step_ghz if step is None else step,
             gain=generation_gain,
-            transmission=du.transmission(generation_freq_ghz, width_ghz),
+            transmission=transmission(generation_freq_ghz),
         )
     bins_ghz = freq_ghz[du.band_mask(freq_ghz)]
     boundaries = (bins_ghz[1:] + bins_ghz[:-1]) / 2
 
     def factor(nu: np.ndarray) -> np.ndarray:
         gain = bin_gain[np.searchsorted(boundaries, nu)] if bins_ghz.size else 1.0
-        return du.transmission(nu, width_ghz) * gain
+        return transmission(nu) * gain
 
     return cubic_generation_weights(
         generation_freq_ghz,
         mask,
         opd_m,
         factor,
-        du.support_ghz(width_ghz),
-        np.concatenate([du.transmission_breaks_ghz(width_ghz), boundaries]),
+        transmission.support_ghz(),
+        np.concatenate([transmission.breaks_ghz(), boundaries]),
     )
 
 
