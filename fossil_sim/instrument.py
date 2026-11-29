@@ -9,7 +9,12 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .config import Config, InstrumentConfig, cubic_stencil_range
+from .config import (
+    Config,
+    InstrumentConfig,
+    cubic_stencil_range,
+    uses_cubic_quadrature,
+)
 
 # Tolerance, in bins, on (max - min) / step when counting the grid bins
 GRID_TOLERANCE = 1e-9
@@ -110,13 +115,14 @@ def generation_mask(
 ) -> np.ndarray:
     """Points of the generation grid ``freq_ghz`` that the IFG of ``du`` uses.
 
-    ``midpoint`` quadrature: where the DU transmits. ``cubic``: the points
+    ``midpoint`` quadrature, or no generation grid: where the DU transmits.
+    ``cubic`` on a generation grid: the points
     k × step of :func:`fossil_sim.config.cubic_stencil_range` over the
     support of the transmission, one beyond each end of the transmitted band
     where the grid has it.
     """
     fraction = config.instrument.band_edge_fraction
-    if config.ifg.generation_quadrature != "cubic":
+    if not uses_cubic_quadrature(config.ifg):
         return du.transmission(freq_ghz, fraction) > 0
     step = config.ifg.generation_freq_step_ghz
     k_lo, k_hi = cubic_stencil_range(*du.support_ghz(fraction), step)

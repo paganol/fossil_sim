@@ -13,7 +13,7 @@ import numba
 import numpy as np
 from threadpoolctl import threadpool_limits
 
-from .config import MODES, Config
+from .config import MODES, Config, uses_cubic_quadrature
 from .ifg import (
     GenerationWeights,
     cubic_generation_weights,
@@ -161,7 +161,8 @@ def generation_weights(
 ) -> GenerationWeights:
     """Quadrature of the IFG frequency integral of ``du`` (docs: Interferogram).
 
-    ``ifg.generation_quadrature = "midpoint"``: the sum at the points of the
+    ``ifg.generation_quadrature = "midpoint"``, or no generation grid (the
+    instrument grid, IFGs on the fit basis): the sum at the points of the
     generation grid it transmits, transmission times ``generation_gain`` (the
     gain of the nearest bin at each point, :func:`generation_response`).
     ``"cubic"``: the spectrum interpolated by cubics on the grid and
@@ -170,7 +171,7 @@ def generation_weights(
     """
     fraction = config.instrument.band_edge_fraction
     mask = generation_mask(config, du, generation_freq_ghz)
-    if config.ifg.generation_quadrature != "cubic":
+    if not uses_cubic_quadrature(config.ifg):
         step = config.ifg.generation_freq_step_ghz
         return midpoint_generation_weights(
             generation_freq_ghz,

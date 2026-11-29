@@ -157,6 +157,18 @@ def test_cubic_quadrature_converges_fast_and_beats_the_midpoint_sum(config):
     assert tapered[15.0] / tapered[5.0] > 3.0**3.5 and tapered[5.0] < 1e-9
 
 
+def test_cubic_is_the_default_and_needs_a_generation_grid(config):
+    """Without a generation grid (the instrument grid, IFGs on the fit basis)
+    the default cubic quadrature falls back to the sum, unchanged results."""
+    assert config.ifg.generation_quadrature == "cubic"
+    cfg = replace(config, ifg=replace(config.ifg, simulate=True))
+    model, _, weights = du_weights(cfg)
+    np.testing.assert_array_equal(model.sky_freq_ghz, model.freq_ghz)
+    explicit = replace(cfg, ifg=replace(cfg.ifg, generation_quadrature="midpoint"))
+    _, _, midpoint = du_weights(explicit)
+    np.testing.assert_array_equal(weights.modulated, midpoint.modulated)
+
+
 def test_cubic_generation_grid(config):
     cfg = quadrature_config(config, "cubic", 15.0, edge_fraction=0.1)
     grid = generation_frequency_grid_ghz(cfg)
@@ -186,7 +198,6 @@ def test_cubic_generation_grid(config):
     "ifg",
     [
         {"generation_quadrature": "simpson"},
-        {"generation_quadrature": "cubic"},  # needs the generation grid
         {
             "generation_quadrature": "cubic",
             "generation_freq_step_ghz": 9.0,
@@ -198,7 +209,11 @@ def test_cubic_generation_grid(config):
             "generation_freq_max_ghz": 2005.0,
         },
         # midpoint keeps the bin centres among the grid points
-        {"generation_freq_step_ghz": 9.0, "generation_freq_max_ghz": 3825.0},
+        {
+            "generation_freq_step_ghz": 9.0,
+            "generation_freq_max_ghz": 3825.0,
+            "generation_quadrature": "midpoint",
+        },
     ],
 )
 def test_invalid_quadrature_settings(config, ifg):

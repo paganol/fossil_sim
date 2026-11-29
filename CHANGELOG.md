@@ -9,24 +9,33 @@ tagged releases.
 Changes on `main` that are not in a release yet.
 
 - Cubic quadrature of the IFG frequency integral, `ifg.generation_quadrature
-  = "cubic"` (default `"midpoint"`, unchanged results). The IFG is an
-  integral over frequency; the generation grid summed it at the grid points,
-  whose error falls only as the step with top-hat edges (the cells of the
-  edge points overhang the band by half a step). The new product (Filon-type)
-  integration interpolates the spectrum by local cubics and integrates them
-  exactly against the transmission, the gain (constant over each bin) and
-  the cosines (new `fossil_sim.ifg.cubic_generation_weights`), error ∝ step⁴:
-  on a dust spectrum in the top-hat HF band, 1.8 × 10⁻⁸ of the largest bin
-  at 15 GHz against 1.4 × 10⁻² for the midpoint sum at 0.5 GHz, with 30 times
-  fewer grid points (cache and IFG synthesis about as cheap as on the
-  instrument grid). The grid reaches one point beyond each end of the
-  transmitted band and any step is allowed. Internally the frequency
-  integral of each DU is a `GenerationWeights` quadrature (transmission and
-  gain folded in), which replaces the `modulation` argument of
-  `du_interferograms`, `du_interferograms_low_rank` and
-  `static_basis_interferograms` (`generation_weights`) and
-  `SignalModel.modulation` / `SignalModel.transmission`
-  (`SignalModel.generation_weights`).
+  = "cubic"`, the new default. The IFG is an integral over frequency; the
+  generation grid summed it at the grid points (`"midpoint"`, still
+  available), whose error falls only as the step with top-hat edges (the
+  cells of the edge points overhang the band by half a step). The new product
+  (Filon-type) integration interpolates the spectrum by local cubics and
+  integrates them exactly against the transmission, the gain (constant over
+  each bin) and the cosines (new `fossil_sim.ifg.cubic_generation_weights`),
+  error ∝ step⁴: on a dust spectrum in the top-hat HF band, 1.8 × 10⁻⁸ of the
+  largest bin at 15 GHz against 1.4 × 10⁻² for the midpoint sum at 0.5 GHz,
+  with 30 times fewer grid points (cache and IFG synthesis about as cheap as
+  on the instrument grid). The grid reaches one point beyond each end of the
+  transmitted band and any step is allowed (midpoint still needs a step
+  dividing the bins).
+  **Changed results:** runs that set `ifg.generation_freq_step_ghz` now use
+  the cubic quadrature, with a different (wider) generation grid and so a new
+  Static-sky cache; set `generation_quadrature = "midpoint"` to reproduce
+  earlier runs. Without a generation grid (the default, instrument grid)
+  nothing changes.
+  Internally the frequency integral of each DU is a `GenerationWeights`
+  quadrature (transmission and gain folded in), which replaces the
+  `modulation` argument of `du_interferograms`, `du_interferograms_low_rank`
+  and `static_basis_interferograms` (`generation_weights`; without it they
+  build the midpoint weights from `freq_step_ghz`, `gain` and
+  `transmission` as before) and `SignalModel.modulation` /
+  `SignalModel.transmission` (`SignalModel.generation_weights`, built in the
+  constructor: rebuild it if the response is changed afterwards).
+  Reference PR: [#47](https://github.com/paganol/fossil_sim/pull/47).
 
 ## 0.1.11 (2026-11-28)
 

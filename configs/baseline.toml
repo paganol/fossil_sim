@@ -202,16 +202,17 @@ simulate = false                          # false: spectral domain (sky + Gaussi
 sky_variation = true                      # with simulate: Static sky follows the boresight
                                           # during the IFG (false: sky at the IFG centre)
 # Generation grid (both or neither; default: the instrument grid, IFGs exact on the fit
-# basis). IFGs generated on k × step up to max (where some DU transmits) and fitted on the
+# basis). IFGs generated on k × step up to max (the points the bands need) and fitted on the
 # instrument bins: bin averaging, leakage and out-of-band signal (docs: Interferogram).
 # Max below Nyquist, c / (2 OPD step) = 3830 GHz at baseline. Example:
-# generation_freq_step_ghz = 3.0
+# generation_freq_step_ghz = 15.0
 # generation_freq_max_ghz = 3825.0
-# Quadrature of the frequency integral on the generation grid: "midpoint" (default) sums
-# the grid points (error falling only as the step at top-hat edges); "cubic" interpolates
-# the spectrum by cubics and integrates it exactly against transmission × gain × cosine
-# (error ∝ step⁴, any step: 15 GHz beats a 0.5 GHz midpoint grid; docs: Interferogram)
-# generation_quadrature = "cubic"
+# Quadrature of the frequency integral on the generation grid (acts only with it):
+# "cubic" (default) interpolates the spectrum by cubics and integrates it exactly against
+# transmission × gain × cosine (error ∝ step⁴, any step, e.g. 15 GHz; the grid takes one
+# point beyond each band end); "midpoint" sums the grid points (error ∝ step at top-hat
+# edges, step dividing the bins; the earlier behaviour; docs: Interferogram)
+# generation_quadrature = "midpoint"
 apodization = "none"                      # IFG domain: apodization of the samples before the fit,
                                           # "none" | "norton_beer_weak" | "norton_beer_medium" |
                                           # "norton_beer_strong" | "hann" | "triangular" |

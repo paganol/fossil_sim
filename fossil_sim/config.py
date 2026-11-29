@@ -35,7 +35,8 @@ APODIZATIONS = (
 )
 # quadrature of the frequency integral of the IFG on the generation grid
 # (fossil_sim.ifg): sum at the grid points, or cubic interpolation of the
-# spectrum integrated exactly against transmission × gain × cosine
+# spectrum integrated exactly against transmission × gain × cosine; without
+# a generation grid (the instrument grid, IFGs on the fit basis) the sum
 GENERATION_QUADRATURES = ("midpoint", "cubic")
 
 # Largest Spin-axis/anti-Sun offset produced by the "equal_per_cycle" Ring
@@ -250,8 +251,9 @@ class IFGConfig:
     # frequency grid the IFGs are generated on (None: the instrument grid)
     generation_freq_step_ghz: float | None = None
     generation_freq_max_ghz: float | None = None
-    # quadrature on the generation grid, one of GENERATION_QUADRATURES
-    generation_quadrature: str = "midpoint"
+    # quadrature on the generation grid, one of GENERATION_QUADRATURES (acts
+    # only with generation_freq_step_ghz)
+    generation_quadrature: str = "cubic"
     # apodization of the samples before the spectrum fit, one of APODIZATIONS
     apodization: str = "none"
     # β of the Kaiser window (apodization = "kaiser" only)
@@ -559,6 +561,14 @@ def _is_multiple(value: float, step: float) -> bool:
     return abs(ratio - round(ratio)) < 1e-9 * max(1.0, abs(ratio))
 
 
+def uses_cubic_quadrature(ifg: IFGConfig) -> bool:
+    """Cubic quadrature on a generation grid (the instrument grid keeps the sum)."""
+    return (
+        ifg.generation_quadrature == "cubic"
+        and ifg.generation_freq_step_ghz is not None
+    )
+
+
 def cubic_stencil_range(lo_ghz: float, hi_ghz: float, step: float) -> tuple[int, int]:
     """Grid indices k (points k × step) that cubic interpolation over [lo, hi] uses.
 
@@ -586,12 +596,7 @@ def _validate_generation_grid(config: Config, opd_step_m: float) -> None:
         raise ValueError(
             f"ifg.generation_quadrature must be one of {GENERATION_QUADRATURES}"
         )
-    cubic = ifg.generation_quadrature == "cubic"
-    if cubic and step is None:
-        raise ValueError(
-            "ifg.generation_quadrature = 'cubic' needs ifg.generation_freq_step_ghz "
-            "and ifg.generation_freq_max_ghz"
-        )
+    cubic = uses_cubic_quadrature(ifg)
     if step is not None:
         if step <= 0:
             raise ValueError("ifg.generation_freq_step_ghz must be > 0")
