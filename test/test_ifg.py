@@ -321,16 +321,16 @@ def test_fit_basis_covers_the_transmission_support(config):
         np.testing.assert_array_equal(
             fit_frequencies_ghz(freq_ghz, du), freq_ghz[du.band_mask(freq_ghz)]
         )
-    # support 190–2100 GHz (HF) and 28.5–210 GHz (LF) for edge fraction 0.1
+    # 40 GHz edges: support 180–2020 GHz (HF) and 10–220 GHz (LF)
     np.testing.assert_allclose(
-        fit_frequencies_ghz(freq_ghz, hf, 0.1), np.arange(195.0, 2101.0, 15.0)
+        fit_frequencies_ghz(freq_ghz, hf, 40.0), np.arange(180.0, 2026.0, 15.0)
     )
     np.testing.assert_allclose(
-        fit_frequencies_ghz(freq_ghz, lf, 0.1), np.arange(30.0, 211.0, 15.0)
+        fit_frequencies_ghz(freq_ghz, lf, 40.0), np.arange(15.0, 226.0, 15.0)
     )
     opd_m = opd_samples_m(config.ifg)
     np.testing.assert_array_equal(
-        differential_spectrum_solver(freq_ghz, hf, opd_m, band_edge_fraction=0.0),
+        differential_spectrum_solver(freq_ghz, hf, opd_m, band_edge_width_ghz=0.0),
         differential_spectrum_solver(freq_ghz, hf, opd_m),
     )
 
@@ -360,12 +360,12 @@ def _cosine_edge_ifg(du, edge, opd_m, spectrum, step=15.0, max_ghz=3825.0):
 
 
 def test_widened_fit_basis_removes_the_edge_leakage(config):
-    """Cosine edges: the HF transmission reaches 2100 GHz; with the band-only
-    basis that signal spreads over the band as a (−1)^k ripple of ~1e-3, with
-    the widened basis it stays in its own bins. No noise penalty."""
+    """50 GHz cosine edges: the HF transmission reaches 2025 GHz; with the
+    band-only basis that signal spreads over the band as a (−1)^k ripple of
+    ~6e-4, with the widened basis it stays in its own bins. No noise penalty."""
     freq_ghz = frequency_grid_ghz(config.instrument)
     opd_m = opd_samples_m(config.ifg)
-    hf, edge = detector_units(config.instrument)[1], 0.1
+    hf, edge = detector_units(config.instrument)[1], 50.0
     band = freq_ghz[hf.band_mask(freq_ghz)]
 
     def dust(nu):
@@ -379,9 +379,9 @@ def test_widened_fit_basis_removes_the_edge_leakage(config):
     expected = hf.transmission(band, edge) * dust(band)
     mid = (band > 650.0) & (band < 1550.0)
     error = {}
-    for name, fraction in (("band", 0.0), ("wide", edge)):
+    for name, width_ghz in (("band", 0.0), ("wide", edge)):
         solver = differential_spectrum_solver(
-            freq_ghz, hf, opd_m, band_edge_fraction=fraction
+            freq_ghz, hf, opd_m, band_edge_width_ghz=width_ghz
         )
         error[name] = np.abs(ifg @ solver.T - expected)[mid].max() / expected.max()
         error[name + " noise"] = np.sqrt((solver**2).sum(axis=1))
@@ -400,7 +400,7 @@ def test_widened_fit_basis_is_exact_on_the_fit_basis(config):
     for name in ("none", "norton_beer_medium"):
         plain = differential_spectrum(freq_ghz, ifg, hf, opd_m, apodization="none")
         wide = differential_spectrum(
-            freq_ghz, ifg, hf, opd_m, apodization=name, band_edge_fraction=0.1
+            freq_ghz, ifg, hf, opd_m, apodization=name, band_edge_width_ghz=30.0
         )
         mask = hf.band_mask(freq_ghz)
         if name == "none":
@@ -412,6 +412,6 @@ def test_widened_fit_basis_is_exact_on_the_fit_basis(config):
             hf,
             opd_m,
             apodization=name,
-            band_edge_fraction=0.1,
+            band_edge_width_ghz=30.0,
         )
         assert np.abs(const[mask]).max() < 1e-9

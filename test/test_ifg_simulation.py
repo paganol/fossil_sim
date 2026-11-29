@@ -291,7 +291,7 @@ def test_low_rank_ifgs_equal_per_frequency_ifgs(
         static_sky=replace(
             cfg.static_sky, nside=nside, lmax=3 * nside - 1, cache_dir=str(tmp_path)
         ),
-        instrument=replace(cfg.instrument, band_edge_fraction=0.1),
+        instrument=replace(cfg.instrument, band_edge_width_ghz=30.0),
         ifg=replace(
             cfg.ifg,
             generation_freq_step_ghz=5.0,
