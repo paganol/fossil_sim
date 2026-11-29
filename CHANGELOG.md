@@ -8,6 +8,18 @@ tagged releases.
 
 Changes on `main` that are not in a release yet.
 
+- `ifg.fit_basis` selects the cosines of the spectrum fit: `"support"`
+  (default, the bins covering the transmission), `"band"` (the band bins
+  only, the fit before the support was covered) or `"nyquist"` (every bin up
+  to the Nyquist frequency of the OPD sampling, a full cosine transform).
+  With x_max = c / (2Δν) the `"nyquist"` solver is the FFT of the samples
+  (tested against `ducc0.fft.r2c`): a cross-check with FFT-based pipelines,
+  not more accurate. New `fit_basis` argument of
+  `differential_spectrum_solver`, `differential_spectra` and
+  `differential_spectrum`, `basis` / `nyquist_ghz` of
+  `fossil_sim.ifg.fit_frequencies_ghz`, and
+  `fossil_sim.ifg.nyquist_frequency_ghz`. Default results unchanged.
+
 - `ifg.max_opd_m` = c / (2 × 15 GHz) = 9.993 mm in `baseline.toml` and
   `step2.toml` (was 10 mm), so the resolution c / (2 x_max) equals the
   15 GHz bins exactly instead of 14.99 GHz. The cosines of the bins are then

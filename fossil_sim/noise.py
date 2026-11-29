@@ -355,6 +355,7 @@ def ifg_solvers(
             apodization=config.ifg.apodization,
             kaiser_beta=config.ifg.kaiser_beta,
             band_edge_width_ghz=config.instrument.band_edge_width_ghz,
+            fit_basis=config.ifg.fit_basis,
         )
         for du in dus
     }

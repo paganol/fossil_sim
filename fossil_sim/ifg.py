@@ -594,6 +594,7 @@ def differential_spectrum_solver(
     apodization: str = "none",
     kaiser_beta: float = DEFAULT_KAISER_BETA,
     band_edge_width_ghz: float = 0.0,
+    fit_basis: str = "support",
 ) -> np.ndarray:
     """Linear map from IFG samples to the DU band spectra, (n_band, n_samples).
 
@@ -621,10 +622,20 @@ def differential_spectrum_solver(
     bins of its own instead of spreading over the band through the least
     squares, and only the band rows are returned (the apodization line shape
     acts on all the fitted bins). With top-hat bands (0) the basis is the
-    band bins.
+    band bins. ``fit_basis`` (:func:`fit_frequencies_ghz`) selects instead the
+    band bins only (``"band"``, the fit before the support was covered) or
+    every bin up to the Nyquist frequency of ``opd_m`` (``"nyquist"``, a full
+    cosine transform: with x_max = c / (2Δν) the FFT of the samples).
     """
     freq_step_ghz = _frequency_step_ghz(freq_ghz, freq_step_ghz)
-    fit_ghz = fit_frequencies_ghz(freq_ghz, du, band_edge_width_ghz, freq_step_ghz)
+    fit_ghz = fit_frequencies_ghz(
+        freq_ghz,
+        du,
+        band_edge_width_ghz,
+        freq_step_ghz,
+        basis=fit_basis,
+        nyquist_ghz=nyquist_frequency_ghz(opd_m),
+    )
     design = np.column_stack([np.ones_like(opd_m), modulation_matrix(fit_ghz, opd_m)])
     fit = np.linalg.pinv(design)[1:]
     if apodization != "none":
@@ -640,26 +651,51 @@ def fit_frequencies_ghz(
     du: DetectorUnit,
     band_edge_width_ghz: float = 0.0,
     freq_step_ghz: float | None = None,
+    *,
+    basis: str = "support",
+    nyquist_ghz: float | None = None,
 ) -> np.ndarray:
     """Frequencies of the cosines in the spectrum fit of a DU (:func:`differential_spectrum_solver`).
 
-    The band bins of ``freq_ghz``; with cosine edges (``band_edge_width_ghz``
-    > 0) extended, on the same grid, to every bin whose cell
-    [ν − Δν/2, ν + Δν/2] meets the support of the transmission
-    (:meth:`~fossil_sim.instrument.DetectorUnit.support_ghz`), above 0 GHz.
+    All on the grid of ``freq_ghz`` (its spacing Δν), above 0 GHz, the band
+    bins among them exactly:
+
+    - ``"support"`` (default): the band bins; with cosine edges
+      (``band_edge_width_ghz`` > 0) extended to every bin whose cell
+      [ν − Δν/2, ν + Δν/2] meets the support of the transmission
+      (:meth:`~fossil_sim.instrument.DetectorUnit.support_ghz`);
+    - ``"band"``: the band bins only;
+    - ``"nyquist"``: every bin below ``nyquist_ghz``
+      (:func:`nyquist_frequency_ghz`), a full cosine transform.
     """
     band = freq_ghz[du.band_mask(freq_ghz)]
-    if band_edge_width_ghz == 0 or not band.size:
+    if basis not in ("support", "band", "nyquist"):
+        raise ValueError(f"unknown fit basis {basis!r}")
+    if not band.size or basis == "band":
         return band
     step = _frequency_step_ghz(freq_ghz, freq_step_ghz)
-    lo, hi = du.support_ghz(band_edge_width_ghz)
     tolerance = 1e-9
-    below = int(np.ceil((band[0] - (lo - step / 2)) / step - 1 - tolerance))
-    above = int(np.ceil(((hi + step / 2) - band[-1]) / step - 1 - tolerance))
+    if basis == "nyquist":
+        if nyquist_ghz is None:
+            raise ValueError("the nyquist fit basis needs nyquist_ghz")
+        below = int(np.ceil(band[0] / step - 1 - tolerance))
+        above = int(np.ceil((nyquist_ghz - band[-1]) / step - 1 - tolerance))
+    elif band_edge_width_ghz == 0:
+        return band
+    else:
+        lo, hi = du.support_ghz(band_edge_width_ghz)
+        below = int(np.ceil((band[0] - (lo - step / 2)) / step - 1 - tolerance))
+        above = int(np.ceil(((hi + step / 2) - band[-1]) / step - 1 - tolerance))
     lower = band[0] - step * np.arange(max(below, 0), 0, -1)
     upper = band[-1] + step * np.arange(1, max(above, 0) + 1)
     # the band bins copied, so that they match freq_ghz exactly
     return np.concatenate([lower[lower > 0], band, upper])
+
+
+def nyquist_frequency_ghz(opd_m: np.ndarray) -> float:
+    """Nyquist frequency of the OPD sampling, c / (2 Δx), Δx the mean OPD step."""
+    opd_step_m = np.ptp(opd_m) / (opd_m.size - 1)
+    return C_LIGHT_M_S / (2 * opd_step_m) / 1e9
 
 
 def differential_spectra(
@@ -673,6 +709,7 @@ def differential_spectra(
     apodization: str = "none",
     kaiser_beta: float = DEFAULT_KAISER_BETA,
     band_edge_width_ghz: float = 0.0,
+    fit_basis: str = "support",
 ) -> np.ndarray:
     """Recover s (I₁ − I₂) on the DU band bins from interferograms (n_ifg, n_samples).
 
@@ -691,6 +728,7 @@ def differential_spectra(
         apodization=apodization,
         kaiser_beta=kaiser_beta,
         band_edge_width_ghz=band_edge_width_ghz,
+        fit_basis=fit_basis,
     )
     return ifgs @ solver.T
 
@@ -711,6 +749,7 @@ def differential_spectrum(
     apodization: str = "none",
     kaiser_beta: float = DEFAULT_KAISER_BETA,
     band_edge_width_ghz: float = 0.0,
+    fit_basis: str = "support",
 ) -> np.ndarray:
     """Recover s (I₁ − I₂) in the DU band from an interferogram, by least squares.
 
@@ -729,5 +768,6 @@ def differential_spectrum(
         apodization=apodization,
         kaiser_beta=kaiser_beta,
         band_edge_width_ghz=band_edge_width_ghz,
+        fit_basis=fit_basis,
     )[0]
     return result

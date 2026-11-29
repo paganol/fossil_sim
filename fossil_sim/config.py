@@ -38,6 +38,10 @@ APODIZATIONS = (
 # spectrum integrated exactly against transmission × gain × cosine; without
 # a generation grid (the instrument grid, IFGs on the fit basis) the sum
 GENERATION_QUADRATURES = ("midpoint", "cubic")
+# cosines of the spectrum fit (fossil_sim.ifg.fit_frequencies_ghz): bins
+# covering the transmission support, the band bins only, or every bin up to
+# the Nyquist frequency of the OPD sampling (a full cosine transform)
+FIT_BASES = ("support", "band", "nyquist")
 
 # Largest Spin-axis/anti-Sun offset produced by the "equal_per_cycle" Ring
 # stepping (half a cycle of solar motion, ~1.44 deg / 2), plus margin
@@ -258,6 +262,8 @@ class IFGConfig:
     apodization: str = "none"
     # β of the Kaiser window (apodization = "kaiser" only)
     kaiser_beta: float = 6.0
+    # cosines of the spectrum fit, one of FIT_BASES
+    fit_basis: str = "support"
 
 
 @dataclass(frozen=True)
@@ -445,6 +451,14 @@ def validate(config: Config) -> None:
     if not config.ifg.simulate and config.ifg.apodization != "none":
         warnings.warn(
             "ifg.apodization acts only in the IFG domain (ifg.simulate = true): "
+            "ignored in the spectral domain",
+            stacklevel=2,
+        )
+    if config.ifg.fit_basis not in FIT_BASES:
+        raise ValueError(f"ifg.fit_basis must be one of {FIT_BASES}")
+    if not config.ifg.simulate and config.ifg.fit_basis != "support":
+        warnings.warn(
+            "ifg.fit_basis acts only in the IFG domain (ifg.simulate = true): "
             "ignored in the spectral domain",
             stacklevel=2,
         )

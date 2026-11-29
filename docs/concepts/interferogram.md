@@ -321,12 +321,20 @@ that signal has no cosine of its own and the least squares spreads it over
 the band as a $(-1)^k$ ripple; the fit basis therefore covers every bin whose
 cell meets the support of the transmission
 ({func}`fossil_sim.ifg.fit_frequencies_ghz`, step 5 below), and only the band
-bins are kept. On a dust spectrum through the HF DU (cubic quadrature,
+bins are kept (`ifg.fit_basis = "support"`, the default). On a dust
+spectrum through the HF DU (cubic quadrature,
 15 GHz grid, no noise, former `band_edge_fraction = 0.1`: edges of 3, 20 and 200 GHz), the error at mid band (650–1550 GHz), relative to the
 largest bin, falls from $9\times10^{-4}$ to $7\times10^{-5}$, and on the last bin
 from $9\times10^{-4}$ to $1.4\times10^{-4}$, with the same noise to $10^{-3}$.
 Extending the basis further (or to all the cosines up to Nyquist, a full
-cosine transform) does not improve it. With top-hat bands the support is the
+cosine transform) does not improve it. `ifg.fit_basis` selects the basis:
+`"support"` (default), `"band"` (the band bins only, as before), or
+`"nyquist"`, every bin up to the Nyquist frequency of the OPD sampling. With
+$x_\mathrm{max} = c/2\Delta\nu$ the latter is the FFT of the samples (the
+real DFT of length $N - 1$ of the resolution section), as in FFT-based
+pipelines such as FIRAS's and SPIRE's: a cross-check, not more accurate
+(mid band $1.1\times10^{-4}$ against $7\times10^{-5}$ in the case above,
+noise 0.05–0.1 % higher). With top-hat bands the support is the
 band and nothing changes; there the error is the ringing of the sharp edges
 (1–2 % inside the band, about 20 % on the bin at 1995 GHz), the same for any
 fit basis: only apodization or smooth edges reduce it.
