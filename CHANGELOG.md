@@ -8,6 +8,18 @@ tagged releases.
 
 Changes on `main` that are not in a release yet.
 
+- With cosine band edges (`instrument.band_edge_fraction` > 0) the spectrum
+  fit of each DU takes the cosines of every bin whose cell meets the support
+  of the transmission, not only the band bins, and keeps the band rows (new
+  `fossil_sim.ifg.fit_frequencies_ghz`, `band_edge_fraction` argument of
+  `differential_spectrum_solver`, `differential_spectra` and
+  `differential_spectrum`). The signal the DU transmits beyond its band
+  (up to 2100 GHz for HF at 0.1) no longer spreads over the band as a
+  (−1)^k ripple: on a dust spectrum the mid-band error of the HF bins falls
+  from 9 × 10⁻⁴ to 7 × 10⁻⁵ of the largest bin, with the same noise.
+  **Changed results:** IFG-domain runs with cosine edges. Top-hat bands
+  (the baseline) are unchanged.
+
 - Cubic quadrature of the IFG frequency integral, `ifg.generation_quadrature
   = "cubic"`, the new default. The IFG is an integral over frequency; the
   generation grid summed it at the grid points (`"midpoint"`, still

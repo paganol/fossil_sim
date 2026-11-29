@@ -1,12 +1,16 @@
 import numpy as np
 import pytest
 
+from fossil_sim.config import cubic_stencil_range
 from fossil_sim.ifg import (
     _interpolated_modulation,
     apodization_line_shape,
     apodization_window,
+    cubic_generation_weights,
     differential_spectrum,
     differential_spectrum_solver,
+    du_interferograms,
+    fit_frequencies_ghz,
     interferogram,
     mirror_positions_m,
     modulation_matrix,
@@ -307,3 +311,107 @@ def test_kaiser_beta_trades_resolution_for_sidelobes(config):
     # β = 6: close to Norton–Beer strong (29 GHz, 0.4 %)
     assert fwhm[1] == pytest.approx(29.2, abs=0.3)
     assert sidelobe[1] == pytest.approx(0.0065, abs=0.001)
+
+
+def test_fit_basis_covers_the_transmission_support(config):
+    """Top-hat: the band bins; cosine edges: every bin whose cell meets the support."""
+    freq_ghz = frequency_grid_ghz(config.instrument)
+    lf, hf = detector_units(config.instrument)[:2]
+    for du in (lf, hf):
+        np.testing.assert_array_equal(
+            fit_frequencies_ghz(freq_ghz, du), freq_ghz[du.band_mask(freq_ghz)]
+        )
+    # support 190–2100 GHz (HF) and 28.5–210 GHz (LF) for edge fraction 0.1
+    np.testing.assert_allclose(
+        fit_frequencies_ghz(freq_ghz, hf, 0.1), np.arange(195.0, 2101.0, 15.0)
+    )
+    np.testing.assert_allclose(
+        fit_frequencies_ghz(freq_ghz, lf, 0.1), np.arange(30.0, 211.0, 15.0)
+    )
+    opd_m = opd_samples_m(config.ifg)
+    np.testing.assert_array_equal(
+        differential_spectrum_solver(freq_ghz, hf, opd_m, band_edge_fraction=0.0),
+        differential_spectrum_solver(freq_ghz, hf, opd_m),
+    )
+
+
+def _cosine_edge_ifg(du, edge, opd_m, spectrum, step=15.0, max_ghz=3825.0):
+    grid = step * np.arange(1, int(max_ghz / step) + 1)
+    k_lo, k_hi = cubic_stencil_range(*du.support_ghz(edge), step)
+    k = np.round(grid / step)
+    weights = cubic_generation_weights(
+        grid,
+        (k >= k_lo) & (k <= k_hi),
+        opd_m,
+        lambda nu: du.transmission(nu, edge),
+        du.support_ghz(edge),
+        du.transmission_breaks_ghz(edge),
+    )
+    s = spectrum(grid)
+    return du_interferograms(
+        grid,
+        s[None, None],
+        np.zeros((1, 1, grid.size)),
+        du,
+        opd_m,
+        np.ones((opd_m.size, 1)),
+        generation_weights=weights,
+    )[0]
+
+
+def test_widened_fit_basis_removes_the_edge_leakage(config):
+    """Cosine edges: the HF transmission reaches 2100 GHz; with the band-only
+    basis that signal spreads over the band as a (−1)^k ripple of ~1e-3, with
+    the widened basis it stays in its own bins. No noise penalty."""
+    freq_ghz = frequency_grid_ghz(config.instrument)
+    opd_m = opd_samples_m(config.ifg)
+    hf, edge = detector_units(config.instrument)[1], 0.1
+    band = freq_ghz[hf.band_mask(freq_ghz)]
+
+    def dust(nu):
+        return (
+            (nu / 545.0) ** 1.53
+            * blackbody_mjy_sr(nu, 19.6)
+            / blackbody_mjy_sr(545.0, 19.6)
+        )
+
+    ifg = _cosine_edge_ifg(hf, edge, opd_m, dust)
+    expected = hf.transmission(band, edge) * dust(band)
+    mid = (band > 650.0) & (band < 1550.0)
+    error = {}
+    for name, fraction in (("band", 0.0), ("wide", edge)):
+        solver = differential_spectrum_solver(
+            freq_ghz, hf, opd_m, band_edge_fraction=fraction
+        )
+        error[name] = np.abs(ifg @ solver.T - expected)[mid].max() / expected.max()
+        error[name + " noise"] = np.sqrt((solver**2).sum(axis=1))
+    assert error["band"] > 3e-4
+    assert error["wide"] < 0.2 * error["band"]
+    np.testing.assert_allclose(error["wide noise"], error["band noise"], rtol=1e-3)
+
+
+def test_widened_fit_basis_is_exact_on_the_fit_basis(config):
+    """A comb on the band bins (instrument-grid IFG) is still recovered exactly."""
+    freq_ghz = frequency_grid_ghz(config.instrument)
+    opd_m = opd_samples_m(config.ifg)
+    hf = detector_units(config.instrument)[1]
+    sky, bbir = blackbody_mjy_sr(freq_ghz, 2.7255), blackbody_mjy_sr(freq_ghz, 2.73)
+    ifg = interferogram(freq_ghz, sky, bbir, hf, opd_m)
+    for name in ("none", "norton_beer_medium"):
+        plain = differential_spectrum(freq_ghz, ifg, hf, opd_m, apodization="none")
+        wide = differential_spectrum(
+            freq_ghz, ifg, hf, opd_m, apodization=name, band_edge_fraction=0.1
+        )
+        mask = hf.band_mask(freq_ghz)
+        if name == "none":
+            np.testing.assert_allclose(wide[mask], plain[mask], rtol=0, atol=1e-9)
+        # rows annihilate a constant
+        const = differential_spectrum(
+            freq_ghz,
+            np.ones(opd_m.size),
+            hf,
+            opd_m,
+            apodization=name,
+            band_edge_fraction=0.1,
+        )
+        assert np.abs(const[mask]).max() < 1e-9
