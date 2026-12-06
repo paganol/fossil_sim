@@ -24,7 +24,7 @@ $A\Omega = \pi (D/2)^2\, \Omega_b$ with $D$ =
 `instrument.aperture_diameter_m` ({func}`fossil_sim.instrument.etendue_m2_sr`)
 and $\Omega_b = 2\pi\sigma^2$ for the Gaussian, $2\pi(1 - \cos\alpha)$ for the
 top-hat of half-width $\alpha$ (`instrument.beam_shape`,
-{func}`fossil_sim.beam.beam_solid_angle_sr`): 1.11 cm² sr for $D$ = 0.40 m
+{func}`fossil_sim.beam.beam_solid_angle_sr`): 0.87 cm² sr for $D$ = 0.40 m
 (projected M1) and the 1.7° top-hat of the baseline, 1.11 cm² sr for a 1.6°
 Gaussian. At equal
 width the Gaussian has $1/\ln 2 \simeq 1.44$ times the solid angle. The feedhorns
