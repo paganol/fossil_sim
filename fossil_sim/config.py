@@ -43,6 +43,9 @@ GENERATION_QUADRATURES = ("midpoint", "cubic")
 # covering the transmission support, the band bins only, or every bin up to
 # the Nyquist frequency of the OPD sampling (a full cosine transform)
 FIT_BASES = ("support", "band", "nyquist")
+# beam profiles (fossil_sim.beam): Gaussian of FWHM beam_fwhm_deg, or uniform
+# within beam_fwhm_deg / 2 of the axis (a cylinder, its full width the FWHM)
+BEAM_SHAPES = ("gaussian", "top_hat")
 
 # Largest Spin-axis/anti-Sun offset produced by the "equal_per_cycle" Ring
 # stepping (half a cycle of solar motion, ~1.44 deg / 2), plus margin
@@ -150,6 +153,12 @@ class InstrumentConfig:
     band_max_ghz: float
     dichroic_split_ghz: float
     beam_fwhm_deg: float
+    # diameter of the entrance pupil (projected M1), m; with the beam it sets
+    # the étendue AΩ (fossil_sim.instrument.etendue_m2_sr)
+    aperture_diameter_m: float
+    # one of BEAM_SHAPES; sets the beam solid angle (étendue), the dipole
+    # factor b₁ and the window of the Static sky
+    beam_shape: str = "top_hat"
     # width in GHz of each cosine band edge, 0 = top-hat (IFG domain only)
     band_edge_width_ghz: float = 0.0
     # external filter curves (two-column text: GHz, transmission) of the LF
@@ -231,7 +240,6 @@ class NoiseConfig:
     enabled: bool
     nep_lf_w_sqrt_hz: float
     nep_hf_w_sqrt_hz: float
-    etendue_cm2_sr: float
     absorptivity: float
     optical_efficiency: float
     modulation_efficiency: float
@@ -405,6 +413,11 @@ def config_from_dict(values: dict, source_path: str | None = None) -> Config:
             "instrument.band_edge_fraction was replaced by band_edge_width_ghz, "
             "the width in GHz of each cosine band edge"
         )
+    if "etendue_cm2_sr" in values.get("noise", {}):
+        raise ValueError(
+            "noise.etendue_cm2_sr was replaced by instrument.aperture_diameter_m: "
+            "the étendue is the pupil area times the beam solid angle"
+        )
     sections = {
         f.name: _build(f.type, values.get(f.name, {}))
         for f in fields(Config)
@@ -528,6 +541,12 @@ def validate(config: Config) -> None:
         raise ValueError("instrument: the frequency grid must lie inside the band")
     if not inst.band_min_ghz < inst.dichroic_split_ghz < inst.band_max_ghz:
         raise ValueError("instrument: dichroic_split_ghz must lie inside the band")
+    if inst.beam_fwhm_deg <= 0 or inst.aperture_diameter_m <= 0:
+        raise ValueError(
+            "instrument: beam_fwhm_deg and aperture_diameter_m must be > 0"
+        )
+    if inst.beam_shape not in BEAM_SHAPES:
+        raise ValueError(f"instrument.beam_shape must be one of {BEAM_SHAPES}")
     for nside in config.maps.nsides:
         if not hp.isnsideok(nside, nest=True):  # powers of 2 only
             raise ValueError(f"maps.nsides: {nside} is not a power of 2")
@@ -539,7 +558,6 @@ def validate(config: Config) -> None:
         min(
             nc.nep_lf_w_sqrt_hz,
             nc.nep_hf_w_sqrt_hz,
-            nc.etendue_cm2_sr,
             nc.absorptivity,
             nc.optical_efficiency,
             nc.modulation_efficiency,

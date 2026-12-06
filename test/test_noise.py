@@ -4,6 +4,7 @@ import healpy as hp
 import numpy as np
 import pytest
 
+from fossil_sim.beam import beam_solid_angle_sr
 from fossil_sim.ifg import (
     differential_spectra,
     differential_spectrum,
@@ -11,7 +12,11 @@ from fossil_sim.ifg import (
     interferogram,
     opd_samples_m,
 )
-from fossil_sim.instrument import detector_units, frequency_grid_ghz
+from fossil_sim.instrument import (
+    detector_units,
+    etendue_m2_sr,
+    frequency_grid_ghz,
+)
 from fossil_sim.noise import (
     SampleNoise,
     du_nep_w_sqrt_hz,
@@ -27,14 +32,27 @@ from fossil_sim.noise import (
 from fossil_sim.simulation import run_simulation
 
 
+def aperture_for_etendue_m(instrument, etendue_cm2_sr):
+    """Aperture diameter giving ``etendue_cm2_sr`` with the beam of ``instrument``."""
+    area_m2 = (
+        etendue_cm2_sr
+        * 1e-4
+        / beam_solid_angle_sr(instrument.beam_fwhm_deg, instrument.beam_shape)
+    )
+    return 2 * np.sqrt(area_m2 / np.pi)
+
+
 def test_sigma_formula(config):
     cfg = replace(
         config,
+        instrument=replace(
+            config.instrument,
+            aperture_diameter_m=aperture_for_etendue_m(config.instrument, 4.0),
+        ),
         noise=replace(
             config.noise,
             nep_model="fixed",
             nep_lf_w_sqrt_hz=4.8e-16,
-            etendue_cm2_sr=4.0,
             absorptivity=0.57,
             optical_efficiency=0.9,
             modulation_efficiency=1.0,
@@ -59,7 +77,7 @@ def test_sigma_from_interferogram_samples(config, modulation_efficiency):
     opd_m = opd_samples_m(cfg.ifg)
     # W per (MJy/sr × GHz) of interferogram
     w_per_unit = (
-        nc.etendue_cm2_sr * 1e-4 * nc.absorptivity * nc.optical_efficiency * 1e-11
+        etendue_m2_sr(cfg.instrument) * nc.absorptivity * nc.optical_efficiency * 1e-11
     )
     nep = du_nep_w_sqrt_hz(cfg, du)
     sigma_sample = nep / np.sqrt(2 * t_s / opd_m.size) / w_per_unit
@@ -136,7 +154,7 @@ def test_ifg_variance_propagates_sample_noise(
     # Compute sample noise directly from NEP, independently of the map formula.
     nc = cfg.noise
     w_per_unit = (
-        nc.etendue_cm2_sr * 1e-4 * nc.absorptivity * nc.optical_efficiency * 1e-11
+        etendue_m2_sr(cfg.instrument) * nc.absorptivity * nc.optical_efficiency * 1e-11
     )
     for du in dus[:2]:  # LF-L and HF-L: the R DUs have the same noise
         nep = du_nep_w_sqrt_hz(cfg, du)
@@ -169,6 +187,7 @@ def coulon_reference_config(config):
             band_min_ghz=50.0,
             dichroic_split_ghz=300.0,
             band_edge_width_ghz=0.0,
+            aperture_diameter_m=aperture_for_etendue_m(config.instrument, 3.0),
         ),
         sky=replace(
             config.sky,
@@ -182,7 +201,6 @@ def coulon_reference_config(config):
         noise=replace(
             config.noise,
             nep_model="photon",
-            etendue_cm2_sr=3.0,
             absorptivity=0.5,
             optical_efficiency=1.0,
             modulation_efficiency=0.5,
@@ -263,9 +281,10 @@ def test_step2_config_uses_photon_noise():
     cfg = load_config(Path(__file__).parents[1] / "configs" / "step2.toml")
     assert cfg.noise.nep_model == "photon"
     lf, hf = detector_units(cfg.instrument)[:2]
-    # CMB-dominated loading, plus CIB and CO in the HF band
-    assert 1.6e-16 < du_nep_w_sqrt_hz(cfg, lf) < 1.8e-16
-    assert 1.3e-16 < du_nep_w_sqrt_hz(cfg, hf) < 1.5e-16
+    # CMB-dominated loading, plus CIB and CO in the HF band; telescope
+    # étendue 0.87 cm² sr (1.7e-16 and 1.4e-16 with Coulon's 3 cm² sr)
+    assert 0.85e-16 < du_nep_w_sqrt_hz(cfg, lf) < 0.95e-16
+    assert 0.70e-16 < du_nep_w_sqrt_hz(cfg, hf) < 0.80e-16
 
 
 def one_over_f_config(config, fknee_mhz=2000.0, alpha=1.0):

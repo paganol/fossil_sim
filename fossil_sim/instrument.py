@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .beam import beam_solid_angle_sr
 from .config import (
     Config,
     InstrumentConfig,
@@ -123,6 +124,24 @@ def du_kind(du: DetectorUnit) -> str:
     return du.name.split("-")[0].lower()
 
 
+def etendue_m2_sr(config: InstrumentConfig) -> float:
+    """Étendue AΩ of the telescope, m² sr: pupil area times beam solid angle.
+
+    The solid angle is the one of ``beam_shape`` (:mod:`fossil_sim.beam`).
+
+    The sky reaches the detectors through the smaller of the telescope and
+    feedhorn étendues; the feedhorn one (nλ² ≈ 3 cm² sr, arXiv:2609.17618
+    §4.3) is the larger, so the telescope sets it.
+
+    >>> from fossil_sim.config import InstrumentConfig
+    >>> inst = InstrumentConfig(60.0, 2000.0, 15.0, 50.0, 2000.0, 300.0, 1.7, 0.4)
+    >>> round(etendue_m2_sr(inst) * 1e4, 2)  # cm² sr, 1.7° top-hat
+    0.87
+    """
+    area_m2 = np.pi * (config.aperture_diameter_m / 2) ** 2
+    return float(area_m2 * beam_solid_angle_sr(config.beam_fwhm_deg, config.beam_shape))
+
+
 def frequency_grid_ghz(config: InstrumentConfig) -> np.ndarray:
     """Frequency bin centres ``min + k step`` below ``max`` (excluded).
 
@@ -130,7 +149,7 @@ def frequency_grid_ghz(config: InstrumentConfig) -> np.ndarray:
     ``(max - min) / step`` adds no bin (``np.arange(1, 1.3, 0.1)`` has four).
 
     >>> from fossil_sim.config import InstrumentConfig
-    >>> grid = frequency_grid_ghz(InstrumentConfig(60.0, 2000.0, 15.0, 50.0, 2000.0, 300.0, 1.6))
+    >>> grid = frequency_grid_ghz(InstrumentConfig(60.0, 2000.0, 15.0, 50.0, 2000.0, 300.0, 1.6, 0.4))
     >>> grid[0], grid[-1], grid.size
     (np.float64(60.0), np.float64(1995.0), 130)
     """

@@ -74,7 +74,9 @@ $$
 b_1 = e^{-\sigma^2},
 $$
 
-$1 - b_1 = 1.4\times 10^{-4}$ for FWHM = 1.6°. fossil_sim applies $b_1$ to the
+$1 - b_1 = 1.4\times 10^{-4}$ for FWHM = 1.6°; for the top-hat beam of the
+baseline (`instrument.beam_shape`, half-width $\alpha$) $b_1 = (1 + \cos\alpha)/2$,
+$1 - b_1 = 5.5\times 10^{-5}$ for 1.7°. fossil_sim applies $b_1$ to the
 anisotropic part of the boosted signal,
 
 $$

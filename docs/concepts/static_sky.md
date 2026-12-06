@@ -20,11 +20,18 @@ consistent with the Isotropic backgrounds):
    monopole is removed, $a_{00} = 0$, since it belongs to the Isotropic
    backgrounds; Galactic models keep their physical monopole and dipole;
    `dip*` and `co*` are rejected by the configuration;
-4. the Gaussian beam is applied, $a_{\ell m} \to b_\ell\, a_{\ell m}$;
+4. the beam is applied, $a_{\ell m} \to b_\ell\, a_{\ell m}$, with $b_\ell$
+   of `instrument.beam_shape` ({func}`fossil_sim.beam.beam_window`): the
+   Gaussian of FWHM `beam_fwhm_deg`, or the top-hat (uniform within
+   $\alpha$ = `beam_fwhm_deg` / 2), $b_\ell = [P_{\ell-1}(\cos\alpha) -
+   P_{\ell+1}(\cos\alpha)] / [(2\ell+1)(1-\cos\alpha)]$. The top-hat window
+   decays only as $\ell^{-3/2}$ and changes sign, so `lmax` truncates it
+   ($b_{383} \simeq -0.11$ for 1.7°, against $3\times10^{-5}$ for the 1.6°
+   Gaussian): its maps ring near sharp features;
 5. the alm are rotated from Galactic to J2000 ecliptic coordinates.
 
 The cube $a_{\ell m}(\nu_k)$ is cached in HDF5 under a name derived from a
-hash of everything that determines it (models, resolutions, beam, frequency
+hash of everything that determines it (models, resolutions, beam width and shape, frequency
 grid, pysm3 version, Doppler step), so it is built once and reused. With
 `doppler = true` it also holds the two cubes of $K$ (below).
 
