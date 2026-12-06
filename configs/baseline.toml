@@ -73,7 +73,17 @@ band_min_ghz = 30.0                       # M8 proposal §2.1 (FTS band 30–200
 band_max_ghz = 2000.0                     # M8 proposal §2.1
 dichroic_split_ghz = 200.0                # M8 proposal §2.1 (LF/HF split at each output);
                                           # Step2 had 300 GHz
-beam_fwhm_deg = 1.6                       # Step2
+beam_fwhm_deg = 1.7                       # instrument team, top-hat full width (Step2 and
+                                          # arXiv:2609.17618 §4: 1.6° equivalent Gaussian)
+beam_shape = "top_hat"                    # "top_hat" (cylinder, closer to a multimode beam) |
+                                          # "gaussian" (FWHM beam_fwhm_deg); sets the solid
+                                          # angle, b₁ and the Static-sky b_ℓ
+aperture_diameter_m = 0.40                # projected M1 aperture (instrument team; M1 is
+                                          # ~420 mm physical, arXiv:2609.17618 §4); with the
+                                          # beam AΩ = π(D/2)² 2π(1 − cos α) = 0.87 cm² sr (1.6°
+                                          # Gaussian: π(D/2)² 2πσ² = 1.11 cm² sr), the
+                                          # telescope étendue: the feedhorns accept nλ² ≈ 3 cm² sr
+                                          # (arXiv:2609.17618 §4.3), the excess is spillover
 band_edge_width_ghz = 0.0                 # TBD — top-hat bands; > 0: cosine edges this wide
                                           # (GHz) at band_min, dichroic_split and band_max
                                           # (e.g. 30, placeholder until the filter
@@ -137,6 +147,7 @@ gauss_quad_degree = 50                    # zodipy default (points per line of s
 [noise]
 # Photon noise of each DU from its optical loading (Coulon, Aghanim & Maffei 2026,
 # arXiv:2609.17829, Eq. 15–16; docs: Noise):
+# AΩ the telescope étendue ([instrument] aperture and beam),
 # P_ν = m α AΩ w(ν) [f_opt (I_sky + I_BBIR) + Σ ε_k B_ν(T_k)],
 # NEP² = ∫ [2 h ν P_ν + 2 P_ν² c² / (ν² AΩ)] dν over the DU band; then
 # δS_ν = NEP / (√t_IFG · AΩ · Δν · α · f_opt · m) per IFG, bin and DU, derived (and
@@ -151,8 +162,6 @@ nep_lf_w_sqrt_hz = 4.6e-16                # used only with nep_model = "fixed"
 nep_hf_w_sqrt_hz = 3.8e-16                # used only with nep_model = "fixed"
                                           # (Step2 Table 4.1; the M8 Table 2.3 value
                                           # 1.3e-14 is not a photon NEP, docs: Noise)
-etendue_cm2_sr = 3.0                      # arXiv:2609.17618 §4.3 (AΩ = nλ² ≈ 3 cm² sr,
-                                          # LF and HF DUs)
 absorptivity = 0.5                        # Coulon et al. Table 2 (detector efficiency η)
 optical_efficiency = 1.0                  # TBD — Coulon et al. Table 2 explores T_k in
                                           # [0.8, 0.999]

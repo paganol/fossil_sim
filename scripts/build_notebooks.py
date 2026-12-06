@@ -308,7 +308,12 @@ the CMB anisotropies (their Doppler modulation, dominant near the CMB peak).""")
 from fossil_sim.instrument import frequency_grid_ghz
 
 grid_ghz = frequency_grid_ghz(config.instrument)
-static = StaticSky(config.static_sky, grid_ghz, config.instrument.beam_fwhm_deg)
+static = StaticSky(
+    config.static_sky,
+    grid_ghz,
+    config.instrument.beam_fwhm_deg,
+    beam_shape=config.instrument.beam_shape,
+)
 nside = 64
 vectors = np.array(hp.pix2vec(nside, np.arange(hp.nside2npix(nside)))).T
 static_maps = static.sample(vectors)
