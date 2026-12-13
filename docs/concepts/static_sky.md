@@ -26,8 +26,8 @@ consistent with the Isotropic backgrounds):
    $\alpha$ = `beam_fwhm_deg` / 2), $b_\ell = [P_{\ell-1}(\cos\alpha) -
    P_{\ell+1}(\cos\alpha)] / [(2\ell+1)(1-\cos\alpha)]$. The top-hat window
    decays only as $\ell^{-3/2}$ and changes sign, so `lmax` truncates it
-   ($b_{383} \simeq -0.11$ for 1.7°, against $3\times10^{-5}$ for the 1.6°
-   Gaussian): its maps ring near sharp features;
+   ($b_{383} \simeq 7\times10^{-3}$ for 3°, against $3\times10^{-5}$ for the 1.6°
+   Gaussian): its maps can ring slightly near sharp features;
 5. the alm are rotated from Galactic to J2000 ecliptic coordinates.
 
 The cube $a_{\ell m}(\nu_k)$ is cached in HDF5 under a name derived from a

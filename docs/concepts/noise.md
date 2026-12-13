@@ -24,12 +24,12 @@ $A\Omega = \pi (D/2)^2\, \Omega_b$ with $D$ =
 `instrument.aperture_diameter_m` ({func}`fossil_sim.instrument.etendue_m2_sr`)
 and $\Omega_b = 2\pi\sigma^2$ for the Gaussian, $2\pi(1 - \cos\alpha)$ for the
 top-hat of half-width $\alpha$ (`instrument.beam_shape`,
-{func}`fossil_sim.beam.beam_solid_angle_sr`): 0.87 cm² sr for $D$ = 0.40 m
-(projected M1) and the 1.7° top-hat of the baseline, 1.11 cm² sr for a 1.6°
+{func}`fossil_sim.beam.beam_solid_angle_sr`): 2.71 cm² sr for $D$ = 0.40 m
+(projected M1) and the 3° top-hat of the baseline, 1.11 cm² sr for a 1.6°
 Gaussian. At equal
 width the Gaussian has $1/\ln 2 \simeq 1.44$ times the solid angle. The feedhorns
 accept $A\Omega = n\lambda^2 \approx 3$ cm² sr (arXiv:2609.17618, §4.3); the
-sky reaches the detectors through the smaller of the two, and the excess of
+sky reaches the detectors through the smaller of the two (here by ~10 %), and the excess of
 the feedhorns sees beyond the beam (spillover, not modelled). A Monte Carlo test
 (NEP → IFG samples → least-squares spectrum) checks this to 3 %. PIXIE
 {cite}`kogut2011` writes $\sqrt{2t}$ instead of $\sqrt{t}$: its noise is the
@@ -90,8 +90,8 @@ has $C/N_p$ ({doc}`mapmaking`). Correlations between IFGs are neglected
 (below 1 % with 1/f noise, see below).
 
 With the baseline (photon noise, M8 bands 30–200–2000 GHz, $m = 1/2$) the
-NEP is 6.5×10⁻¹⁷ (LF) and 1.0×10⁻¹⁶ W/√Hz (HF), and
-$\delta S_\nu \simeq 1.4\times10^{4}$ and $2.2\times10^{4}$ Jy/sr per IFG
+NEP is 1.15×10⁻¹⁶ (LF) and 1.76×10⁻¹⁶ W/√Hz (HF), and
+$\delta S_\nu \simeq 8.0\times10^{3}$ and $1.2\times10^{4}$ Jy/sr per IFG
 and DU. The HF DU is noisier than the LF one here because the 200 GHz split
 puts the CMB peak in its band (with the 300 GHz split of `configs/step2.toml`
 the order is reversed).
@@ -132,7 +132,7 @@ and reference at the CMB temperature, gives NEP = 1.7 (1.35)×10⁻¹⁶ W/√Hz
 1.14 (0.91) Jy/sr in the 50–300 (300–2000) GHz band, which the tests
 reproduce to 1 % with the aperture set to give their étendue.
 `configs/step2.toml` uses these values with the telescope étendue,
-0.87 cm² sr: NEP = 0.91 (0.76)×10⁻¹⁶ W/√Hz and 2.11 (1.75) Jy/sr. The step of the
+2.71 cm² sr: NEP = 1.61 (1.34)×10⁻¹⁶ W/√Hz and 1.20 (0.99) Jy/sr. The step of the
 FOSSIL curve just above 300 GHz is not reproduced: it needs frequency-dependent
 efficiencies, not yet modelled.
 

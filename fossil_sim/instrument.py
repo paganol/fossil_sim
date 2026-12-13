@@ -134,9 +134,9 @@ def etendue_m2_sr(config: InstrumentConfig) -> float:
     §4.3) is the larger, so the telescope sets it.
 
     >>> from fossil_sim.config import InstrumentConfig
-    >>> inst = InstrumentConfig(60.0, 2000.0, 15.0, 50.0, 2000.0, 300.0, 1.7, 0.4)
-    >>> round(etendue_m2_sr(inst) * 1e4, 2)  # cm² sr, 1.7° top-hat
-    0.87
+    >>> inst = InstrumentConfig(60.0, 2000.0, 15.0, 50.0, 2000.0, 300.0, 3.0, 0.4)
+    >>> round(etendue_m2_sr(inst) * 1e4, 2)  # cm² sr, 3° top-hat
+    2.71
     """
     area_m2 = np.pi * (config.aperture_diameter_m / 2) ** 2
     return float(area_m2 * beam_solid_angle_sr(config.beam_fwhm_deg, config.beam_shape))

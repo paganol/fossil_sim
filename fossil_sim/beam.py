@@ -22,8 +22,8 @@ def beam_solid_angle_sr(fwhm_deg: float, shape: str = "gaussian") -> float:
 
     2πσ² (Gaussian) or 2π(1 − cos α) (top-hat).
 
-    >>> round(beam_solid_angle_sr(1.6) * 1e4, 3), round(beam_solid_angle_sr(1.7, "top_hat") * 1e4, 3)
-    (8.836, 6.914)
+    >>> round(beam_solid_angle_sr(1.6) * 1e4, 3), round(beam_solid_angle_sr(3.0, "top_hat") * 1e4, 3)
+    (8.836, 21.531)
     """
     if shape == "gaussian":
         return float(2 * np.pi * _sigma_rad(fwhm_deg) ** 2)
@@ -40,8 +40,8 @@ def beam_window(fwhm_deg: float, lmax: int, shape: str = "gaussian") -> np.ndarr
     b₁ = (1 + x) / 2. Unlike the Gaussian it decays only as ℓ^(−3/2), with
     sign changes, so a finite lmax truncates it.
 
-    >>> round(float(beam_window(1.7, 1, "top_hat")[1]), 8)
-    0.99994498
+    >>> round(float(beam_window(3.0, 1, "top_hat")[1]), 8)
+    0.99982866
     """
     if shape == "gaussian":
         return hp.gauss_beam(np.deg2rad(fwhm_deg), lmax=lmax)

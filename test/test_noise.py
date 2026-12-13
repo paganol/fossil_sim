@@ -282,9 +282,9 @@ def test_step2_config_uses_photon_noise():
     assert cfg.noise.nep_model == "photon"
     lf, hf = detector_units(cfg.instrument)[:2]
     # CMB-dominated loading, plus CIB and CO in the HF band; telescope
-    # étendue 0.87 cm² sr (1.7e-16 and 1.4e-16 with Coulon's 3 cm² sr)
-    assert 0.85e-16 < du_nep_w_sqrt_hz(cfg, lf) < 0.95e-16
-    assert 0.70e-16 < du_nep_w_sqrt_hz(cfg, hf) < 0.80e-16
+    # étendue 2.71 cm² sr (1.7e-16 and 1.4e-16 with Coulon's 3 cm² sr)
+    assert 1.55e-16 < du_nep_w_sqrt_hz(cfg, lf) < 1.65e-16
+    assert 1.30e-16 < du_nep_w_sqrt_hz(cfg, hf) < 1.40e-16
 
 
 def one_over_f_config(config, fknee_mhz=2000.0, alpha=1.0):
