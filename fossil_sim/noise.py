@@ -44,7 +44,7 @@ from .config import Config
 from .constants import C_LIGHT_M_S, H_PLANCK_J_S
 from .ifg import differential_spectrum_solver, opd_samples_m
 from .input_sky import isotropic_background_mjy_sr
-from .instrument import DetectorUnit, du_transmission
+from .instrument import DetectorUnit, du_transmission, etendue_m2_sr
 from .spectra import blackbody_mjy_sr
 
 # First entry of the SeedSequence key, separating noise from future components
@@ -95,8 +95,7 @@ def optical_loading_w_hz(
     return (
         nc.modulation_efficiency
         * nc.absorptivity
-        * nc.etendue_cm2_sr
-        * 1e-4
+        * etendue_m2_sr(config.instrument)
         * transmission
         * radiance
         / SI_TO_MJY_SR
@@ -114,9 +113,9 @@ def photon_nep_w_sqrt_hz(config: Config, du: DetectorUnit) -> float:
     )
     power = optical_loading_w_hz(config, du, freq_ghz)
     freq_hz = freq_ghz * 1e9
-    etendue_m2_sr = config.noise.etendue_cm2_sr * 1e-4
+    etendue = etendue_m2_sr(config.instrument)
     integrand = 2 * H_PLANCK_J_S * freq_hz * power + 2 * power**2 * (
-        C_LIGHT_M_S**2 / (freq_hz**2 * etendue_m2_sr)
+        C_LIGHT_M_S**2 / (freq_hz**2 * etendue)
     )
     return float(np.sqrt(np.trapezoid(integrand, freq_hz)))
 
@@ -130,8 +129,7 @@ def noise_sigma_mjy_sr(config: Config, du: DetectorUnit) -> float:
     nc = config.noise
     sigma_si = du_nep_w_sqrt_hz(config, du) / (
         np.sqrt(config.timeline.ifg_duration_s)
-        * nc.etendue_cm2_sr
-        * 1e-4
+        * etendue_m2_sr(config.instrument)
         * config.instrument.freq_step_ghz
         * 1e9
         * nc.absorptivity

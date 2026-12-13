@@ -229,7 +229,9 @@ class SignalModel:
         self.calibration = calibration_solution(config, self.freq_ghz, self.dus)
         self.solar_velocity_km_s = solar_velocity_km_s(config.sky)
         self.beam_factor = (
-            dipole_beam_factor(config.instrument.beam_fwhm_deg)
+            dipole_beam_factor(
+                config.instrument.beam_fwhm_deg, config.instrument.beam_shape
+            )
             if config.sky.apply_beam_to_dipole
             else 1.0
         )
@@ -868,10 +870,13 @@ def _load_static_sky(config: Config, comm) -> StaticSky:
         sky_frequency_grid_ghz(config),
         config.instrument.beam_fwhm_deg,
     )
-    nthreads = config.simulation.resolved_nthreads
+    kwargs = {
+        "nthreads": config.simulation.resolved_nthreads,
+        "beam_shape": config.instrument.beam_shape,
+    }
     if comm is None:
-        return StaticSky(*args, nthreads=nthreads)
+        return StaticSky(*args, **kwargs)
     if comm.rank == 0:
-        StaticSky(*args, nthreads=nthreads)
+        StaticSky(*args, **kwargs)
     comm.Barrier()
-    return StaticSky(*args, nthreads=nthreads)
+    return StaticSky(*args, **kwargs)

@@ -50,6 +50,9 @@ def test_hash_is_stable_and_content_based():
         ("instrument", "freq_min_ghz", 15.0),  # grid outside the band
         ("instrument", "freq_step_ghz", 0.0),
         ("instrument", "dichroic_split_ghz", 2500.0),
+        ("instrument", "aperture_diameter_m", 0.0),
+        ("instrument", "beam_shape", "airy"),
+        ("noise", "etendue_cm2_sr", 3.0),  # replaced by instrument.aperture_diameter_m
         ("maps", "nsides", [64, 100]),
         ("ifg", "max_opd_m", 0.005),
         ("ifg", "fit_basis", "dft"),

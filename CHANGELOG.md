@@ -8,6 +8,31 @@ tagged releases.
 
 Changes on `main` that are not in a release yet.
 
+- The étendue is now the telescope one, derived from the new
+  `instrument.aperture_diameter_m` (0.40 m, projected M1) and the beam:
+  AΩ = 2.71 cm² sr in `baseline.toml` and `step2.toml` with the top-hat
+  beam below (`fossil_sim.instrument.etendue_m2_sr`,
+  `beam_solid_angle_sr`). `noise.etendue_cm2_sr` is removed (a config that
+  sets it is rejected): its 3 cm² sr was the feedhorn étendue nλ²
+  (arXiv:2609.17618 §4.3), about 10 % more than the telescope passes from
+  the sky. The photon loading drops by that factor (1.11); the photon NEP
+  goes to 1.15×10⁻¹⁶ (LF) and 1.76×10⁻¹⁶ W/√Hz (HF) in the baseline, and the
+  Step2 mission sensitivity to 1.20 (LF) and 0.99 Jy/sr (HF), from 1.14 and
+  0.91 with 3 cm² sr.
+
+- `instrument.beam_shape` = `"top_hat"` (default): a cylinder of full width
+  `beam_fwhm_deg`, closer to a multimode beam, or `"gaussian"` of FWHM
+  `beam_fwhm_deg` (the earlier beam). `baseline.toml` and `step2.toml` use
+  a 3° top-hat (instrument team) instead of the 1.6° Gaussian; the
+  Static-sky cubes of the baseline are rebuilt (new cache key). The shape
+  sets the beam solid angle of the étendue (2π(1 − cos α) for the top-hat:
+  2.71 cm² sr for D = 0.40 m and 3°), the
+  dipole factor b₁ = (1 + cos α) / 2 and the Static-sky window
+  (`StaticSky(..., beam_shape=...)`, its cache key changing only for the
+  top-hat, so Gaussian caches stay valid). New `fossil_sim.beam`
+  (`beam_solid_angle_sr`, `beam_window`); `dipole_beam_factor` takes the
+  shape.
+
 ## 0.1.12 (2026-11-29)
 
 - External filter curves: `instrument.filter_lf_path` and `filter_hf_path`

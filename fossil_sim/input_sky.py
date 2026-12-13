@@ -34,6 +34,7 @@ from astropy import units as u
 from astropy.coordinates import BarycentricMeanEcliptic, SkyCoord
 from numpy.polynomial.chebyshev import chebvander
 
+from .beam import beam_window
 from .config import (
     EXTRAGALACTIC_STATIC_MODELS,
     Config,
@@ -90,14 +91,13 @@ def solar_velocity_km_s(sky: SkyConfig) -> np.ndarray:
     return sky.solar_velocity_km_s * direction.cartesian.xyz.value
 
 
-def dipole_beam_factor(beam_fwhm_deg: float) -> float:
-    """Gaussian beam window at ℓ = 1, b₁ = exp(−σ²).
+def dipole_beam_factor(beam_fwhm_deg: float, shape: str = "gaussian") -> float:
+    """Beam window at ℓ = 1: exp(−σ²) (Gaussian) or (1 + cos α) / 2 (top-hat).
 
     >>> round(1 - dipole_beam_factor(1.6), 6)
     0.000141
     """
-    sigma_rad = np.deg2rad(beam_fwhm_deg) / np.sqrt(8 * np.log(2))
-    return float(np.exp(-(sigma_rad**2)))
+    return float(beam_window(beam_fwhm_deg, 1, shape)[1])
 
 
 # Chebyshev nodes in the boost factor ν′/ν for the smooth Isotropic backgrounds:
@@ -233,7 +233,10 @@ def pysm3_emission(models: tuple[str, ...], nside: int) -> EmissionFunction:
 
 
 def static_sky_cache_key(
-    config: StaticSkyConfig, freq_ghz: np.ndarray, fwhm_deg: float
+    config: StaticSkyConfig,
+    freq_ghz: np.ndarray,
+    fwhm_deg: float,
+    beam_shape: str = "gaussian",
 ) -> str:
     """Hash of everything that determines the Static-sky cubes."""
     import pysm3
@@ -248,6 +251,8 @@ def static_sky_cache_key(
         "doppler_log_step": DOPPLER_LOG_STEP if config.doppler else None,
         "pysm3": pysm3.__version__,
     }
+    if beam_shape != "gaussian":  # Gaussian cubes keep their earlier key
+        content["beam_shape"] = beam_shape
     return hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()
 
 
@@ -256,11 +261,13 @@ def build_static_sky_alm(
     freq_ghz: np.ndarray,
     fwhm_deg: float,
     emission: EmissionFunction | None = None,
+    beam_shape: str = "gaussian",
 ) -> tuple[np.ndarray, np.ndarray | None]:
     """Static-sky alm cubes, MJy/sr, J2000 ecliptic.
 
     For each frequency: maps -> alm (3 iterations), monopole of the
-    cosmological part removed, Gaussian beam, rotation Galactic -> ecliptic.
+    cosmological part removed, beam window of ``beam_shape``
+    (:func:`fossil_sim.beam.beam_window`), rotation Galactic -> ecliptic.
 
     Returns
     -------
@@ -274,7 +281,7 @@ def build_static_sky_alm(
     if emission is None:
         emission = pysm3_emission(config.models, 2 * config.nside)
     lmax = config.lmax
-    beam = hp.gauss_beam(np.deg2rad(fwhm_deg), lmax=lmax)
+    beam = beam_window(fwhm_deg, lmax, beam_shape)
     rotator = hp.Rotator(coord=["G", "E"])
 
     def to_alm(barycentric_map, cosmological_map):
@@ -352,12 +359,14 @@ class StaticSky:
     freq_ghz : ndarray
         Frequency grid.
     fwhm_deg : float
-        Gaussian beam FWHM.
+        Beam width: FWHM (Gaussian) or full width (top-hat).
     emission : callable, optional
         Map generator, (barycentric, cosmological) per frequency (default:
         pysm3 with ``config.models``).
     nthreads : int, optional
         Concurrent syntheses (default: ``OMP_NUM_THREADS``, or 1 when unset).
+    beam_shape : str, optional
+        ``"gaussian"`` (default) or ``"top_hat"`` (:mod:`fossil_sim.beam`).
     """
 
     def __init__(
@@ -367,13 +376,15 @@ class StaticSky:
         fwhm_deg: float,
         emission: EmissionFunction | None = None,
         nthreads: int | None = None,
+        beam_shape: str = "gaussian",
     ) -> None:
         self.config = config
         self.freq_ghz = np.asarray(freq_ghz)
         # one synthesis per thread: faster than ducc0's threads on short calls;
         # nthreads None: OMP_NUM_THREADS or 1 (fossil_sim.config.resolve_nthreads)
         self._pool = ThreadPoolExecutor(resolve_nthreads(nthreads))
-        key = static_sky_cache_key(config, self.freq_ghz, fwhm_deg)
+        self.beam_shape = beam_shape
+        key = static_sky_cache_key(config, self.freq_ghz, fwhm_deg, beam_shape)
         self.path = Path(config.cache_dir) / f"static_sky_{key[:16]}.h5"
         self.low_rank_path = self.path.with_name(
             f"{self.path.stem}_low_rank_{config.rank_epsilon:.0e}.h5"
@@ -419,7 +430,7 @@ class StaticSky:
                 self.doppler_alm = f["doppler_alm"][()] if "doppler_alm" in f else None
             return
         self.alm, self.doppler_alm = build_static_sky_alm(
-            self.config, self.freq_ghz, fwhm_deg, emission
+            self.config, self.freq_ghz, fwhm_deg, emission, self.beam_shape
         )
         datasets = {"alm": self.alm, "freq_ghz": self.freq_ghz}
         if self.doppler_alm is not None:
