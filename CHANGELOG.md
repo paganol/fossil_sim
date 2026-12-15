@@ -8,6 +8,21 @@ tagged releases.
 
 Changes on `main` that are not in a release yet.
 
+- Lissajous orbit with a radial term and named presets. `[orbit] preset`
+  selects `"wmap_lissajous"` (the former default orbit),
+  `"narrow_lissajous"` (small orbit of the mission team: A_y = 180×10³ km,
+  A_x = A_y / 3.2, A_z = 150×10³ km, periods 147 and 183 d; no eclipse,
+  closest approach to the Sun–Earth line 20.8×10³ km on day 72; now used by
+  `baseline.toml` and `step2.toml`, which changes the anti-Sun direction,
+  the orbital velocity and the zodiacal light of their runs) or
+  `"planck_lissajous"` (A_y = 400×10³ km); keys set in the file override the
+  preset. The orbit is x = −A_x cos(ω_xy t + φ_xy) radial,
+  y = A_y sin(ω_xy t + φ_xy) along-track, z = A_z sin(ω_z t + φ_z), with
+  keys `lissajous_amplitude_{x,y,z}_km`, `lissajous_period_{xy,z}_days`,
+  `lissajous_phase_{xy,z}_deg`; the former `lissajous_radius{1,2}_km`,
+  `lissajous_freq{1,2}_cycles_yr` and `lissajous_phase_deg` are rejected.
+  New `fossil_sim.orbit.lissajous_offsets`, `fossil_sim.config.ORBIT_PRESETS`.
+
 - The étendue is now the telescope one, derived from the new
   `instrument.aperture_diameter_m` (0.40 m, projected M1) and the beam:
   AΩ = 2.71 cm² sr in `baseline.toml` and `step2.toml` with the top-hat

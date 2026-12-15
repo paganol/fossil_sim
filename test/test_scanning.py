@@ -51,8 +51,9 @@ def test_ring_steps(config, orbit):
             cycle_id * cycle_s + np.array([0, cycle_s])
         )
         solar_motion_deg = np.rad2deg(np.diff(sun_lon_rad)[0])
-        # ~1.44 deg per 34.8 h, in 3 equal steps of ~0.48 deg ("~0.5 deg", Step2)
-        assert 1.38 < solar_motion_deg < 1.48
+        # ~1.44 deg per 34.8 h, in 3 equal steps of ~0.48 deg ("~0.5 deg", Step2);
+        # 1.38-1.48 from the Earth eccentricity, the Lissajous adds a few 1e-3
+        assert 1.37 < solar_motion_deg < 1.49
         assert np.allclose(steps_deg, solar_motion_deg / 3, atol=1e-3)
 
 
