@@ -39,7 +39,7 @@ physics and the mission design.
   $10^{-6}$; cache reused and keyed by content; nearest-pixel sampling
   consistent with the exact alm sampling; first-order Doppler
   $K = (3 - \alpha)\,I$ for power laws on the baseline 15 GHz grid from
-  30 GHz, edges included, to $3\times10^{-4}$; orbital velocity applied to the
+  50 GHz, edges included, to $3\times10^{-4}$; orbital velocity applied to the
   Galactic part, solar + orbital to the cosmological part.
 - Zodiacal light: Ring-by-Ring interpolation equal to the direct zodipy
   evaluation to $2\times10^{-5}$ (mid-Ring and Recycling IFGs); brighter on
@@ -101,7 +101,8 @@ physics and the mission design.
 
 ## Spectral maps over six months
 
-`examples/spectral_maps.py` with the baseline (127 Cooler cycles, 184 days,
+`examples/spectral_maps.py` with the former baseline (30–200–2000 GHz bands,
+great circles, WMAP orbit; 127 Cooler cycles, 184 days,
 Static sky `c1 d2 s1 a1 f1` + zodi + noise; about 25 min per run, serial):
 
 - 7.96 M IFGs, 6.30 M valid (20.80 % lost); maximum Solar Aspect Angle 0.35°.

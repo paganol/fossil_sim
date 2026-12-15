@@ -1,11 +1,13 @@
-# FOSSIL baseline configuration.
+# FOSSIL baseline configuration: the published concept (FOSSIL Collaboration 2026,
+# arXiv:2609.17618; photon noise of Coulon, Aghanim & Maffei 2026, arXiv:2609.17829)
+# with the mission team's Planck-like scanning law and narrow Lissajous orbit.
 # Every value carries its source; "TBD — placeholder" means not yet fixed.
 
 [simulation]
 master_seed = 20260101                    # arbitrary
 mission_start = "2040-01-01T00:00:00"     # TBD — placeholder (TDB): start of science
                                           # operations at L2, not launch
-duration_days = 1278.375                  # 3.5 yr nominal mission, Step2
+duration_days = 1461.0                    # 4 yr mission, arXiv:2609.17618 §6
 # nthreads = 4                            # threads of ducc0, numba, BLAS, IFG white noise
                                           # (performance only); omitted: OMP_NUM_THREADS, or 1
                                           # when unset; several MPI ranks per node: cores / ranks
@@ -74,14 +76,15 @@ hf_cavity_k = 0.0                         # TBD — 0 = HF cavity off
 nsides = [64, 128]
 
 [instrument]
-freq_min_ghz = 30.0                       # TBD — np.arange(30, 2000, 15): M8 band edge and
-freq_max_ghz = 2000.0                     # 15 GHz resolution; final grid with the FTS team
+freq_min_ghz = 50.0                       # np.arange(50, 2000, 15), 130 bins: band edge of
+freq_max_ghz = 2000.0                     # arXiv:2609.17618 §3 and 15 GHz resolution; final
+                                          # grid with the FTS team
 freq_step_ghz = 15.0
-band_min_ghz = 30.0                       # M8 proposal §2.1 (FTS band 30–2000 GHz);
-                                          # Step2 had 50 GHz
+band_min_ghz = 50.0                       # arXiv:2609.17618 §3, Step2 Table 4.1 (the M8
+                                          # proposal §2.1 had 30 GHz)
 band_max_ghz = 2000.0                     # M8 proposal §2.1
-dichroic_split_ghz = 200.0                # M8 proposal §2.1 (LF/HF split at each output);
-                                          # Step2 had 300 GHz
+dichroic_split_ghz = 300.0                # arXiv:2609.17618 §4.3, Step2 Table 4.1 (LF/HF
+                                          # split at each output; M8 proposal §2.1: 200 GHz)
 beam_fwhm_deg = 3.0                       # instrument team, top-hat full width (revised
                                           # from 1.7°; Step2 and arXiv:2609.17618 §4: 1.6°
                                           # equivalent Gaussian)

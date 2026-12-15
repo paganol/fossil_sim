@@ -1,3 +1,4 @@
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,23 @@ BASELINE_PATH = Path(__file__).parents[1] / "configs" / "baseline.toml"
 @pytest.fixture(scope="session")
 def config():
     return load_config(BASELINE_PATH)
+
+
+@pytest.fixture(scope="session")
+def harmonic_grid_config(config):
+    """Baseline on the former 30–2000 GHz grid split at 200 GHz.
+
+    Its bins are multiples of the 15 GHz step, which the unit tests of the
+    IFG machinery rely on (the Nyquist basis is then the FFT of the samples,
+    generation steps of 3 GHz divide the grid, bin 1005 GHz exists).
+    """
+    instrument = replace(
+        config.instrument,
+        freq_min_ghz=30.0,
+        band_min_ghz=30.0,
+        dichroic_split_ghz=200.0,
+    )
+    return replace(config, instrument=instrument)
 
 
 @pytest.fixture(scope="session")

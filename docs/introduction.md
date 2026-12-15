@@ -5,17 +5,18 @@
 FOSSIL ({cite}`aghanim2026`; mission website
 <https://fossil.ias.universite-paris-saclay.fr/>) observes the sky with an
 absolute FTS in the spirit of PIXIE {cite}`kogut2011`. The spectrometer has two inputs (Ports) and two outputs;
-at each output a dichroic splits the band at 200 GHz, giving four detector
+at each output a dichroic splits the band at 300 GHz, giving four detector
 units (DUs). The modulated part of each output is proportional to the
 *difference* of the two input spectra, with opposite signs at the two outputs.
 Two beam-switching mechanisms (BSMs) send each Port either to the sky, through
 its own telescope, or to an internal blackbody reference (BBIR). The
 combination of the two BSM states is the observing Mode.
 
-The spacecraft orbits the Sun–Earth L2 point and spins about an axis kept near
-the anti-Sun direction, so that each spin traces a (nearly) great circle on the
-sky; the axis is stepped to follow the Sun and covers the full sky in about six
-months.
+The spacecraft follows a Lissajous orbit about the Sun–Earth L2 point and spins
+about an axis kept near the anti-Sun direction, so that each spin traces a
+circle of 85° radius on the sky; as in Planck, the axis precesses on a 7.5° cone
+around the anti-Sun direction every six months and is stepped to follow the
+Sun, covering 99 % of the sky in about six and a half months.
 
 ## What fossil_sim simulates
 

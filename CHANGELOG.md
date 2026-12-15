@@ -8,6 +8,20 @@ tagged releases.
 
 Changes on `main` that are not in a release yet.
 
+- `baseline.toml` takes the values of `step2.toml`, the published concept,
+  with the new orbit and scanning law: 4-year mission (1461 d), grid and band
+  from 50 GHz (130 bins, from 132) and the dichroic split at 300 GHz (from
+  30 GHz and 200 GHz, M8 proposal). The two files now hold the same values.
+  The photon NEP becomes 1.61×10⁻¹⁶ (LF) and 1.34×10⁻¹⁶ W/√Hz (HF), from
+  1.15×10⁻¹⁶ and 1.76×10⁻¹⁶: the LF DU is now the noisier, with the CMB peak
+  in its band. The grid no longer starts at a multiple of the 15 GHz step, so
+  the cosines are not exactly orthogonal on the OPD samples: neighbouring
+  bins correlate by up to 2.2 % without apodization (lowest LF bins, from
+  < 0.5 %), the `"nyquist"` fit basis is no longer the FFT of the samples,
+  and a generation grid step must also divide 50 GHz. The unit tests of the
+  IFG machinery keep the former 30 GHz grid (`harmonic_grid_config`). The
+  Static-sky cubes of the baseline are rebuilt (new cache key).
+
 - Lissajous orbit with a radial term and named presets. `[orbit] preset`
   selects `"wmap_lissajous"` (the former default orbit),
   `"narrow_lissajous"` (small orbit of the mission team: A_y = 180×10³ km,
@@ -22,6 +36,7 @@ Changes on `main` that are not in a release yet.
   `lissajous_phase_{xy,z}_deg`; the former `lissajous_radius{1,2}_km`,
   `lissajous_freq{1,2}_cycles_yr` and `lissajous_phase_deg` are rejected.
   New `fossil_sim.orbit.lissajous_offsets`, `fossil_sim.config.ORBIT_PRESETS`.
+
 - Planck-like scanning law in `baseline.toml` and `step2.toml`:
   `spin_boresight_angle_deg` = 85°, `precession_amplitude_deg` = 7.5° and
   `precession_period_days` = 182.625 (6 months, Planck), instead of great

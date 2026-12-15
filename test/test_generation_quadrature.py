@@ -23,6 +23,12 @@ from fossil_sim.spectra import blackbody_mjy_sr
 MAX_GHZ = 3825.0
 
 
+@pytest.fixture(scope="session")
+def config(harmonic_grid_config):
+    """IFG machinery tests run on the 15 GHz-harmonic grid (conftest)."""
+    return harmonic_grid_config
+
+
 def quadrature_config(config, quadrature, step, edge_width_ghz=0.0, **response):
     return replace(
         config,

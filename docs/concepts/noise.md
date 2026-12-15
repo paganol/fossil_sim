@@ -82,19 +82,23 @@ has $C = \sum_\mathrm{DU} C_\mathrm{DU} / (n_k n_l)$, divided by
 $\hat g_k \hat g_l$ with a calibration gain
 ({func}`fossil_sim.noise.sky_estimate_noise_covariance`); the variance maps
 are its diagonal. The DUs have independent noise, so LF and HF bins are
-uncorrelated. On the baseline the correlation of neighbouring bins is
-below 0.5 % without apodization, up to 2.4 % between the lowest LF bins with
-1/f noise of $f_\mathrm{knee}$ = 2 Hz, and 0.57 with Norton–Beer medium
+uncorrelated. On the baseline the correlation of neighbouring bins is at
+most 2.2 % without apodization, between the lowest LF bins (50 and 65 GHz),
+decreasing as $1/\nu$ (1.3 % at 110 GHz): the grid starts at 50 GHz, not at
+a multiple of the 15 GHz step, so the cosines are not exactly orthogonal on
+the OPD samples (below 0.5 % on the former 30 GHz grid). It is at most 2.8 %
+with 1/f noise of $f_\mathrm{knee}$ = 2 Hz, and 0.57 with Norton–Beer medium
 apodization. Every valid IFG has the same $C$, so a pixel seen $N_p$ times
 has $C/N_p$ ({doc}`mapmaking`). Correlations between IFGs are neglected
 (below 1 % with 1/f noise, see below).
 
-With the baseline (photon noise, M8 bands 30–200–2000 GHz, $m = 1/2$) the
-NEP is 1.15×10⁻¹⁶ (LF) and 1.76×10⁻¹⁶ W/√Hz (HF), and
-$\delta S_\nu \simeq 8.0\times10^{3}$ and $1.2\times10^{4}$ Jy/sr per IFG
-and DU. The HF DU is noisier than the LF one here because the 200 GHz split
-puts the CMB peak in its band (with the 300 GHz split of `configs/step2.toml`
-the order is reversed).
+With the baseline (photon noise, bands 50–300–2000 GHz of
+arXiv:2609.17618, $m = 1/2$) the NEP is 1.61×10⁻¹⁶ (LF) and
+1.34×10⁻¹⁶ W/√Hz (HF), and $\delta S_\nu \simeq 1.1\times10^{4}$ and
+$9.3\times10^{3}$ Jy/sr per IFG and DU. The LF DU is the noisier one because
+the 300 GHz split puts the CMB peak in its band (with the former 200 GHz
+split of the M8 proposal the order was reversed: 1.15×10⁻¹⁶ LF,
+1.76×10⁻¹⁶ W/√Hz HF).
 
 ## Photon noise from the optical loading
 

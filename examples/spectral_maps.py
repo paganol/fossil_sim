@@ -24,7 +24,7 @@ from fossil_sim.config import load_config
 from fossil_sim.simulation import run_simulation
 
 REPO = Path(__file__).parents[1]
-SHOWN_FREQ_GHZ = (105.0, 405.0, 1005.0)
+SHOWN_FREQ_GHZ = (110.0, 410.0, 1010.0)
 
 
 def main(config_path: Path, output_dir: Path, days: float) -> None:

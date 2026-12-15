@@ -22,6 +22,12 @@ from fossil_sim.instrument import detector_units, frequency_grid_ghz
 from fossil_sim.spectra import blackbody_mjy_sr, y_distortion_mjy_sr
 
 
+@pytest.fixture(scope="session")
+def config(harmonic_grid_config):
+    """IFG machinery tests run on the 15 GHz-harmonic grid (conftest)."""
+    return harmonic_grid_config
+
+
 def test_y_distortion_null_at_217_ghz(config):
     t_cmb_k = config.sky.t_cmb_k
     freq_ghz = np.array([150.0, 217.5, 300.0])
