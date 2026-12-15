@@ -50,15 +50,21 @@ def test_short_run_statistics(config):
         assert result.hit_maps.total(nside).sum() == result.num_valid_ifgs
 
 
-def test_full_sky_in_six_months(config):
-    num_of_cycles = int(np.ceil(183 * 86400 / config.timeline.cycle_duration_s))
+def test_sky_coverage(config):
+    # 85 deg boresight, 7.5 deg Precession over 6 months: 99 % of the sky in
+    # ~195 d (96 % in 183 d), 99.9 % in ~260 d
+    num_of_cycles = int(np.ceil(200 * 86400 / config.timeline.cycle_duration_s))
     result = run_simulation(config, num_of_cycles=num_of_cycles, spectral=False)
     maps = result.hit_maps
-    assert maps.coverage_fraction(64, np.array([183 * 86400.0]))[0] >= 0.999
-    assert maps.coverage_fraction(64, np.array([150 * 86400.0]))[0] < 0.9
+    coverage = maps.coverage_fraction(64, np.array([150, 183, 200]) * 86400.0)
+    assert coverage[0] < 0.85
+    assert 0.95 < coverage[1] < 0.98
+    assert coverage[2] > 0.99
     for mode_row in (1, 2):  # B01, B10 separately: half Rings, every Ring in both
-        assert np.mean(maps.hits[64][mode_row] > 0) >= 0.999
-    assert result.max_saa_deg < 0.36
+        assert np.mean(maps.hits[64][mode_row] > 0) > 0.99
+    # SAA within the stepping offset of the Precession amplitude
+    amplitude_deg = config.scanning.precession_amplitude_deg
+    assert amplitude_deg < result.max_saa_deg < amplitude_deg + 0.36
 
 
 def test_spectral_maps_recover_kinematic_dipole(config, tmp_path):
@@ -68,8 +74,12 @@ def test_spectral_maps_recover_kinematic_dipole(config, tmp_path):
     from fossil_sim.input_sky import isotropic_background_mjy_sr, solar_velocity_km_s
     from fossil_sim.spectra import blackbody_mjy_sr
 
+    # great circles in the ecliptic: two cycles of 85 deg circles bias the fit
     cfg = replace(
         config,
+        scanning=replace(
+            config.scanning, spin_boresight_angle_deg=90.0, precession_amplitude_deg=0.0
+        ),
         output=replace(config.output, save_tod=True),
         static_sky=replace(config.static_sky, models=()),
         zodi=replace(config.zodi, enabled=False),

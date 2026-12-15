@@ -23,6 +23,14 @@ Changes on `main` that are not in a release yet.
   `lissajous_freq{1,2}_cycles_yr` and `lissajous_phase_deg` are rejected.
   New `fossil_sim.orbit.lissajous_offsets`, `fossil_sim.config.ORBIT_PRESETS`.
 
+- Planck-like scanning law in `baseline.toml` and `step2.toml`:
+  `spin_boresight_angle_deg` = 85°, `precession_amplitude_deg` = 7.5° and
+  `precession_period_days` = 182.625 (6 months, Planck), instead of great
+  circles about an ecliptic axis (mission team proposal, TBD with ESA/ESOC).
+  The sky is covered at 96 % in 183 days, 99 % in ~195 days and 99.9 % in
+  ~260 days, from ≥ 99.9 % in 183 days; the Solar Aspect Angle reaches
+  7.85° (max 10°). The step between IFGs along the circle is 0.498°.
+
 - The étendue is now the telescope one, derived from the new
   `instrument.aperture_diameter_m` (0.40 m, projected M1) and the beam:
   AΩ = 2.71 cm² sr in `baseline.toml` and `step2.toml` with the top-hat
