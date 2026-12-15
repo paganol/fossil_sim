@@ -6,11 +6,11 @@ All vectors are barycentric, in the mean ecliptic frame of J2000
 
 The model follows the one of litebird_sim (``spacecraft.py``): L2 is the
 Earth position and velocity scaled along the barycenter-Earth line, plus a
-Lissajous orbit with an along-track and an out-of-ecliptic component.
-Limitation: there is no radial component, while real L2 halo/Lissajous
-orbits have one of comparable amplitude (~0.1 km/s in velocity, relevant
-for the orbital dipole). A reference orbit from the mission team can
-replace :class:`L2Orbit` by providing the same methods.
+Lissajous orbit with a radial, an along-track and an out-of-ecliptic
+component (:func:`lissajous_offsets`), whose parameters may come from a
+named preset (``[orbit] preset``, :data:`fossil_sim.config.ORBIT_PRESETS`).
+A reference orbit from the mission team can replace :class:`L2Orbit` by
+providing the same methods.
 """
 
 import numpy as np
@@ -27,7 +27,7 @@ from astropy.time import Time, TimeDelta
 from scipy.interpolate import CubicSpline
 
 from .config import OrbitConfig
-from .constants import SECONDS_PER_YEAR
+from .constants import SECONDS_PER_DAY
 
 
 def icrs_to_ecliptic_matrix() -> np.ndarray:
@@ -45,8 +45,50 @@ def icrs_to_ecliptic_matrix() -> np.ndarray:
     return ecl.cartesian.xyz.value  # columns are the images of the ICRS axes
 
 
+def lissajous_offsets(
+    config: OrbitConfig, time_s: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Lissajous displacement from L2 in the local frame, and its rate.
+
+    Components along (r̂, t̂, ẑ): radial from the Sun, along-track
+    (ẑ × r̂) and ecliptic north,
+
+        x = −A_x cos(ω_xy t + φ_xy),  y = A_y sin(ω_xy t + φ_xy),
+        z = A_z sin(ω_z t + φ_z).
+
+    The distance from the Sun-Earth line, relevant for eclipses, is
+    hypot(y, z). The rate is the time derivative of the components, the
+    frame held fixed.
+
+    Returns
+    -------
+    offset_km, rate_km_s : ndarray, shape (n, 3)
+    """
+    time_s = np.atleast_1d(np.asarray(time_s, dtype=np.float64))
+    omega_xy = 2 * np.pi / (config.lissajous_period_xy_days * SECONDS_PER_DAY)
+    omega_z = 2 * np.pi / (config.lissajous_period_z_days * SECONDS_PER_DAY)
+    phase_xy = omega_xy * time_s + np.deg2rad(config.lissajous_phase_xy_deg)
+    phase_z = omega_z * time_s + np.deg2rad(config.lissajous_phase_z_deg)
+    ax = config.lissajous_amplitude_x_km
+    ay = config.lissajous_amplitude_y_km
+    az = config.lissajous_amplitude_z_km
+    offset_km = np.stack(
+        [-ax * np.cos(phase_xy), ay * np.sin(phase_xy), az * np.sin(phase_z)],
+        axis=1,
+    )
+    rate_km_s = np.stack(
+        [
+            ax * omega_xy * np.sin(phase_xy),
+            ay * omega_xy * np.cos(phase_xy),
+            az * omega_z * np.cos(phase_z),
+        ],
+        axis=1,
+    )
+    return offset_km, rate_km_s
+
+
 class L2Orbit:
-    """Approximate L2 orbit with an optional Lissajous term.
+    """Approximate L2 orbit with a Lissajous term.
 
     Ephemerides are evaluated with astropy on a regular grid covering
     ``[0, duration_s]`` and interpolated with cubic splines.
@@ -116,16 +158,10 @@ class L2Orbit:
         return pos_km + lissajous_pos_km, vel_km_s + lissajous_vel_km_s
 
     def _lissajous(self, time_s, earth_pos_km, earth_vel_km_s):
-        """Lissajous displacement: along-track (radius 1) and ecliptic-z (radius 2)."""
-        cfg = self.config
-        omega1_rad_s = 2 * np.pi * cfg.lissajous_freq1_cycles_yr / SECONDS_PER_YEAR
-        omega2_rad_s = 2 * np.pi * cfg.lissajous_freq2_cycles_yr / SECONDS_PER_YEAR
-        phase1_rad = omega1_rad_s * time_s[:, None]
-        phase2_rad = omega2_rad_s * time_s[:, None] + np.deg2rad(
-            cfg.lissajous_phase_deg
-        )
+        """Lissajous displacement and velocity, J2000 ecliptic axes."""
+        offset_km, rate_km_s = lissajous_offsets(self.config, time_s)
 
-        # Along-track unit vector t̂ = ẑ × r̂ and its time derivative
+        # Local frame r̂, t̂ = ẑ × r̂, ẑ and the time derivatives of r̂, t̂
         earth_dist_km = np.linalg.norm(earth_pos_km, axis=1, keepdims=True)
         radial_dir = earth_pos_km / earth_dist_km
         radial_dir_dot = (
@@ -136,12 +172,15 @@ class L2Orbit:
         track_dir = np.cross(z_axis, radial_dir)
         track_dir_dot = np.cross(z_axis, radial_dir_dot)
 
-        r1, r2 = cfg.lissajous_radius1_km, cfg.lissajous_radius2_km
-        pos_km = r1 * np.cos(phase1_rad) * track_dir + r2 * np.sin(phase2_rad) * z_axis
+        x, y, z = (offset_km[:, [i]] for i in range(3))
+        x_dot, y_dot, z_dot = (rate_km_s[:, [i]] for i in range(3))
+        pos_km = x * radial_dir + y * track_dir + z * z_axis
         vel_km_s = (
-            -r1 * omega1_rad_s * np.sin(phase1_rad) * track_dir
-            + r1 * np.cos(phase1_rad) * track_dir_dot
-            + r2 * omega2_rad_s * np.cos(phase2_rad) * z_axis
+            x_dot * radial_dir
+            + x * radial_dir_dot
+            + y_dot * track_dir
+            + y * track_dir_dot
+            + z_dot * z_axis
         )
         return pos_km, vel_km_s
 
