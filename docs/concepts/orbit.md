@@ -33,30 +33,58 @@ the radial velocity is unchanged and the tangential one is scaled by $s$.
 
 ## Lissajous orbit
 
-Around L2 the spacecraft follows
+Around L2 the spacecraft follows, in the local frame of the radial
+direction $\hat{\mathbf r}$ (from the Sun), the along-track direction
+$\hat{\mathbf t} = \hat{\mathbf z} \times \hat{\mathbf r}$ and the ecliptic
+pole $\hat{\mathbf z}$ ({func}`fossil_sim.orbit.lissajous_offsets`),
 
 $$
-\Delta\mathbf r = R_1 \cos(\omega_1 t)\,\hat{\mathbf t} + R_2 \sin(\omega_2 t + \phi)\,\hat{\mathbf z},
-\qquad \hat{\mathbf t} = \hat{\mathbf z} \times \hat{\mathbf r},
+\Delta\mathbf r = x\,\hat{\mathbf r} + y\,\hat{\mathbf t} + z\,\hat{\mathbf z},
+\qquad
+\begin{aligned}
+x &= -A_x \cos(\omega_{xy} t + \phi_{xy}), \\
+y &= A_y \sin(\omega_{xy} t + \phi_{xy}), \\
+z &= A_z \sin(\omega_z t + \phi_z),
+\end{aligned}
 $$
 
-an along-track and an out-of-ecliptic oscillation. Its exact velocity is
+with $\omega = 2\pi / P$ and $t$ from `mission_start`: an in-plane ellipse,
+radial and along-track, and an out-of-ecliptic oscillation of a slightly
+different period. In the linearised dynamics around L2 the two in-plane
+amplitudes are tied, $A_y \simeq 3.2\,A_x$ (Richardson 1980). Its exact
+velocity is
 
 $$
-\Delta\mathbf v = -R_1 \omega_1 \sin(\omega_1 t)\,\hat{\mathbf t}
-+ R_1 \cos(\omega_1 t)\,\dot{\hat{\mathbf t}}
-+ R_2 \omega_2 \cos(\omega_2 t + \phi)\,\hat{\mathbf z},
-$$
-
-$$
-\dot{\hat{\mathbf t}} = \hat{\mathbf z} \times \dot{\hat{\mathbf r}}, \qquad
+\Delta\mathbf v = \dot x\,\hat{\mathbf r} + x\,\dot{\hat{\mathbf r}}
++ \dot y\,\hat{\mathbf t} + y\,\dot{\hat{\mathbf t}} + \dot z\,\hat{\mathbf z},
+\qquad
+\dot{\hat{\mathbf t}} = \hat{\mathbf z} \times \dot{\hat{\mathbf r}}, \quad
 \dot{\hat{\mathbf r}} = \frac{\mathbf v_\oplus - v_r\,\hat{\mathbf r}}{|\mathbf r_\oplus|}.
 $$
 
-The default amplitudes and frequencies are those of the WMAP orbit, used as
-placeholders. The model has no radial component, whereas real L2 orbits have
-one of comparable amplitude (about 0.1 km s⁻¹ in velocity); a reference orbit
-can replace {class}`~fossil_sim.orbit.L2Orbit` by providing the same methods.
+The distance from the Sun–Earth line is $\sqrt{y^2 + z^2}$: the spacecraft
+is in the Earth penumbra when it falls below about $13.4\times10^3$ km.
+
+### Presets
+
+`[orbit] preset` names one of the orbits of
+{data}`fossil_sim.config.ORBIT_PRESETS`; any key set in the file overrides
+the preset value.
+
+| Preset | $A_x$ | $A_y$ | $A_z$ [10³ km] | $P_{xy}$, $P_z$ [d] | $\phi_{xy}$, $\phi_z$ |
+|---|---|---|---|---|---|
+| `wmap_lissajous` | 0 | 244.45 | 137.39 | 180.7, 184.0 | 90°, −47.944° |
+| `narrow_lissajous` | 56.25 | 180 | 150 | 147, 183 | 0°, 45° |
+| `planck_lissajous` | 125 | 400 | 150 | 147, 183 | 0°, 45° |
+
+`wmap_lissajous` is the WMAP orbit (Cavaluzzi, Fink & Coyle 2008) of
+litebird_sim, without a radial term. `narrow_lissajous` is the
+small-amplitude orbit proposed by the mission team: its distance from the
+Sun–Earth line stays above $20.8\times10^3$ km over four years (closest on
+day 72), so the mission is free of eclipses; $A_z$ and the phases are read
+off the team's eclipse-clearance plot. `planck_lissajous` widens it to the
+Planck-like $A_y \simeq 400\times10^3$ km, the other values being
+placeholders. `baseline.toml` and `step2.toml` use `narrow_lissajous`.
 
 ## Anti-Sun direction
 
