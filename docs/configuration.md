@@ -11,7 +11,7 @@ identify a run ({meth}`fossil_sim.config.Config.provenance`).
 | `[simulation]` | master seed, start of science operations, mission duration, threads of ducc0, numba and BLAS (default `OMP_NUM_THREADS`, or 1) |
 | `[timeline]` | IFG duration, IFGs per Scan, Scans per Ring, Rings per cycle, Recycling Scans |
 | `[scanning]` | spin–boresight angle, Ring-stepping rule, Precession, maximum SAA |
-| `[orbit]` | L2 distance and Lissajous parameters |
+| `[orbit]` | named orbit preset, L2 distance and Lissajous amplitudes, periods and phases (radial, along-track, out-of-ecliptic) |
 | `[operations]` | Mode pattern, mode-switch dead time, Recycling data and Mode |
 | `[bbir]` | set-point schedule, per-Port offsets, HF cavity |
 | `[maps]` | HEALPix resolutions |

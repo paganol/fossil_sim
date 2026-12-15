@@ -115,12 +115,71 @@ class ScanningConfig:
 
 @dataclass(frozen=True)
 class OrbitConfig:
+    """L2 distance and Lissajous orbit (fossil_sim.orbit).
+
+    Around L2, in the frame (r̂ radial from the Sun, t̂ along-track, ẑ
+    ecliptic north): x = −A_x cos(ω_xy t + φ_xy), y = A_y sin(ω_xy t + φ_xy),
+    z = A_z sin(ω_z t + φ_z), t from ``mission_start``. ``preset`` names an
+    entry of ORBIT_PRESETS whose values fill the keys the file leaves out.
+    """
+
     earth_l2_distance_km: float
-    lissajous_radius1_km: float
-    lissajous_radius2_km: float
-    lissajous_freq1_cycles_yr: float
-    lissajous_freq2_cycles_yr: float
-    lissajous_phase_deg: float
+    lissajous_amplitude_x_km: float
+    lissajous_amplitude_y_km: float
+    lissajous_amplitude_z_km: float
+    lissajous_period_xy_days: float
+    lissajous_period_z_days: float
+    lissajous_phase_xy_deg: float
+    lissajous_phase_z_deg: float
+    preset: str | None = None
+
+
+_L2_DISTANCE_KM = 1496509.30522  # litebird_sim (constants.EARTH_L2_DISTANCE_KM)
+_NARROW_AMPLITUDE_Y_KM = 180000.0
+_PLANCK_AMPLITUDE_Y_KM = 400000.0
+#: Named orbits for ``[orbit] preset``; keys set in the file override them.
+#: Linearised L2 dynamics tie the radial amplitude to the along-track one,
+#: A_x ≈ A_y / 3.2 (Richardson 1980), used where the team gave only A_y.
+ORBIT_PRESETS = {
+    # WMAP orbit (Cavaluzzi, Fink & Coyle 2008), as in litebird_sim: no
+    # radial term; φ_xy = 90° makes y = A_y cos(ω_xy t)
+    "wmap_lissajous": {
+        "earth_l2_distance_km": _L2_DISTANCE_KM,
+        "lissajous_amplitude_x_km": 0.0,
+        "lissajous_amplitude_y_km": 244450.0,
+        "lissajous_amplitude_z_km": 137388.0,
+        "lissajous_period_xy_days": 365.25 / 2.02104,
+        "lissajous_period_z_days": 365.25 / 1.98507,
+        "lissajous_phase_xy_deg": 90.0,
+        "lissajous_phase_z_deg": -47.944,
+    },
+    # Small-amplitude orbit of the mission team (2026-12): no eclipse, the
+    # offset from the Sun-Earth line stays > 20.8e3 km over 4 years (penumbra
+    # ~13.4e3 km). A_z and the phases read off the team's eclipse-clearance
+    # plot (closest approach 20.8e3 km on day 72).
+    "narrow_lissajous": {
+        "earth_l2_distance_km": _L2_DISTANCE_KM,
+        "lissajous_amplitude_x_km": _NARROW_AMPLITUDE_Y_KM / 3.2,
+        "lissajous_amplitude_y_km": _NARROW_AMPLITUDE_Y_KM,
+        "lissajous_amplitude_z_km": 150000.0,
+        "lissajous_period_xy_days": 147.0,
+        "lissajous_period_z_days": 183.0,
+        "lissajous_phase_xy_deg": 0.0,
+        "lissajous_phase_z_deg": 45.0,
+    },
+    # Planck-like orbit: A_y ~ 400e3 km (mission team); TBD — A_z, periods
+    # and phases those of narrow_lissajous
+    "planck_lissajous": {
+        "earth_l2_distance_km": _L2_DISTANCE_KM,
+        "lissajous_amplitude_x_km": _PLANCK_AMPLITUDE_Y_KM / 3.2,
+        "lissajous_amplitude_y_km": _PLANCK_AMPLITUDE_Y_KM,
+        "lissajous_amplitude_z_km": 150000.0,
+        "lissajous_period_xy_days": 147.0,
+        "lissajous_period_z_days": 183.0,
+        "lissajous_phase_xy_deg": 0.0,
+        "lissajous_phase_z_deg": 45.0,
+    },
+}
 
 
 @dataclass(frozen=True)
@@ -418,12 +477,41 @@ def config_from_dict(values: dict, source_path: str | None = None) -> Config:
             "noise.etendue_cm2_sr was replaced by instrument.aperture_diameter_m: "
             "the étendue is the pupil area times the beam solid angle"
         )
+    old_orbit_keys = {
+        "lissajous_radius1_km",
+        "lissajous_radius2_km",
+        "lissajous_freq1_cycles_yr",
+        "lissajous_freq2_cycles_yr",
+        "lissajous_phase_deg",
+    } & set(values.get("orbit", {}))
+    if old_orbit_keys:
+        raise ValueError(
+            f"orbit: {sorted(old_orbit_keys)} were replaced by "
+            "lissajous_amplitude_{x,y,z}_km, lissajous_period_{xy,z}_days and "
+            'lissajous_phase_{xy,z}_deg; preset = "wmap_lissajous" gives the '
+            "former default orbit"
+        )
+    values = {**values, "orbit": resolve_orbit_preset(values.get("orbit", {}))}
     sections = {
         f.name: _build(f.type, values.get(f.name, {}))
         for f in fields(Config)
         if f.name != "source_path"
     }
     return Config(**sections, source_path=source_path)
+
+
+def resolve_orbit_preset(orbit: dict) -> dict:
+    """[orbit] values with the named preset filling the keys left out.
+
+    >>> resolve_orbit_preset({"preset": "narrow_lissajous"})["lissajous_period_xy_days"]
+    147.0
+    """
+    name = orbit.get("preset")
+    if name is None:
+        return dict(orbit)
+    if name not in ORBIT_PRESETS:
+        raise ValueError(f"orbit.preset must be one of {tuple(ORBIT_PRESETS)}")
+    return {**ORBIT_PRESETS[name], **orbit}
 
 
 def load_config(path: str | Path) -> Config:
@@ -517,6 +605,20 @@ def validate(config: Config) -> None:
         raise ValueError("static_sky: nside and lmax must be >= 1")
     if not 0 <= st.rank_epsilon < 1:  # also NaN
         raise ValueError("static_sky.rank_epsilon must be in [0, 1) (0 = off)")
+    orbit = config.orbit
+    if orbit.preset is not None and orbit.preset not in ORBIT_PRESETS:
+        raise ValueError(f"orbit.preset must be one of {tuple(ORBIT_PRESETS)}")
+    if (
+        min(
+            orbit.lissajous_amplitude_x_km,
+            orbit.lissajous_amplitude_y_km,
+            orbit.lissajous_amplitude_z_km,
+        )
+        < 0
+    ):
+        raise ValueError("orbit: Lissajous amplitudes must be >= 0")
+    if orbit.lissajous_period_xy_days <= 0 or orbit.lissajous_period_z_days <= 0:
+        raise ValueError("orbit: Lissajous periods must be > 0")
     if config.zodi.gauss_quad_degree < 1:
         raise ValueError("zodi.gauss_quad_degree must be >= 1")
     if config.simulation.nthreads is not None and config.simulation.nthreads < 1:
