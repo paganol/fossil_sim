@@ -24,6 +24,14 @@ $$
 with $t_\mathrm{ring}$ the mid-time of the Ring and $P$ the Precession
 period: the axis lies on a cone of opening $A$ around the nominal axis.
 
+The baseline follows Planck: $\theta_b = 85°$, $A = 7.5°$ and
+$P = 6$ months (182.625 d), the values proposed by the mission team. The
+boresight then reaches the ecliptic poles when the axis is more than 5°
+above or below the ecliptic, and covers 96 % of the sky in 183 days, 99 % in
+about 195 days and 99.9 % in about 260 days (`nside` 64, from
+`mission_start`, `narrow_lissajous` or WMAP orbit alike), with a Solar
+Aspect Angle of at most 7.85°.
+
 ## Ring stepping
 
 Let $\Delta = \lambda_{\bar\odot}(t_{c+1}) - \lambda_{\bar\odot}(t_c)$ be the
@@ -95,12 +103,17 @@ $$
 Spin phase $\phi = 0$ is the point of the circle closest to the north
 ecliptic pole and the spin is right-handed about $\hat{\mathbf a}$. The angular
 step between consecutive IFGs is $\simeq 2\pi \sin\theta_b / N_I$ (exact
-for $\theta_b = 90°$), 0.5° for the baseline, i.e. 3.2 samples per 1.6° beam.
+for $\theta_b = 90°$), 0.498° for the baseline ($\theta_b = 85°$), i.e. six
+samples per 3° beam.
 
-The same pointing is obtained with litebird_sim's quaternion sequence
-$R_z(\lambda_r)\,R_x(\varphi_p - \pi/2)\,R_y(\pi/2 - A)\,R_z(\phi + \pi)$ applied
-to $(\sin\theta_b, 0, \cos\theta_b)$; the optional oracle test checks this to
-better than 1 nrad.
+The same Spin axis is obtained with litebird_sim's quaternion sequence
+$R_z(\lambda_r)\,R_x(\varphi_p - \pi/2)\,R_y(\pi/2 - A)$ applied to
+$\hat{\mathbf z}$, and for $A = 0$ the same boresight with
+$R_z(\lambda_r)\,R_y(\pi/2)\,R_z(\phi + \pi)$ applied to
+$(\sin\theta_b, 0, \cos\theta_b)$; the optional oracle test checks both to
+better than 1 nrad. With Precession the circles coincide but litebird_sim's
+spin-phase origin turns with the axis, while ours stays at the point closest
+to the north pole.
 
 ## Solar Aspect Angle
 

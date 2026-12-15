@@ -96,6 +96,7 @@ def test_git_sha_is_the_full_commit():
 def test_uncovered_poles_warn():
     values = baseline_dict()
     values["scanning"]["spin_boresight_angle_deg"] = 85.0
+    values["scanning"]["precession_amplitude_deg"] = 0.0
     with pytest.warns(UserWarning, match="poles"):
         config_from_dict(values)
 

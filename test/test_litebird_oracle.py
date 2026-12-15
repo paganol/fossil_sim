@@ -29,7 +29,14 @@ def litebird_vector(longitude_rad, alpha_rad, psi_rad, spin_angle_rad, vector):
     return result
 
 
+@pytest.mark.filterwarnings("ignore:Ecliptic poles never observed")
 def test_boresight_matches_litebird_sim(config, orbit):
+    # Axis in the ecliptic: with Precession litebird_sim rotates the origin of
+    # the spin phase with the axis, ours stays at the point closest to the
+    # north pole (the precessing axis is checked below)
+    config = replace(
+        config, scanning=replace(config.scanning, precession_amplitude_deg=0.0)
+    )
     timeline = cycle_timeline(config, 3)
     pointing = cycle_pointing(config, orbit, timeline)
     longitude_rad = ring_axis_longitudes_rad(config, orbit, 3)
