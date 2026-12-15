@@ -15,8 +15,8 @@ P_R(x) \propto \int \left[I_1 + I_2 - (I_1 - I_2)\cos\frac{2\pi\nu x}{c}\right] 
 $$
 
 with $x$ the optical path difference and $w(\nu)$ the band. A dichroic at each
-output splits the band at 200 GHz (30–2000 GHz band,
-M8 proposal) into a low-frequency and a high-frequency
+output splits the band at 300 GHz (50–2000 GHz band,
+arXiv:2609.17618) into a low-frequency and a high-frequency
 detector unit: LF-L, HF-L, LF-R, HF-R. In the spectral domain each DU measures
 the differential spectrum
 

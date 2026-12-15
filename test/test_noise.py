@@ -355,7 +355,7 @@ def test_one_over_f_variance_propagates_through_fit(config):
     lf = dus[0]
     factor = one_over_f_variance_factor(cfg, lf, solvers[lf.name])
     # electrical frequency of the lowest LF bins ~1 Hz: raised; HF untouched
-    assert factor[0] > 2 and factor[-1] < 1.1
+    assert factor[0] > 1.5 and factor[-1] < 1.1
     hf = dus[1]
     assert np.all(one_over_f_variance_factor(cfg, hf, solvers[hf.name]) < 1.1)
     off = replace(cfg, noise=replace(cfg.noise, fknee_lf_mhz=0.0))
@@ -473,7 +473,7 @@ def test_apodization_correlates_neighbouring_bins(config):
     cfg = replace(config, ifg=replace(config.ifg, simulate=True))
     freq_ghz = frequency_grid_ghz(cfg.instrument)
     dus = detector_units(cfg.instrument)
-    k = int(np.flatnonzero(freq_ghz == 1005.0)[0])
+    k = int(np.flatnonzero(freq_ghz == 1010.0)[0])
 
     def correlation(apodization):
         apodized = replace(cfg, ifg=replace(cfg.ifg, apodization=apodization))

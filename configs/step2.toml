@@ -1,8 +1,8 @@
 # FOSSIL configuration of the published concept: bands of Step2 and of the
 # mission paper (FOSSIL Collaboration 2026, arXiv:2609.17618), photon noise of
 # Coulon, Aghanim & Maffei 2026 (arXiv:2609.17829, Sect. 4 and Table 2).
-# Differs from baseline.toml in [simulation] duration, [instrument] bands and
-# [noise]; every value carries its source; "TBD — placeholder" means not yet fixed.
+# Same values as baseline.toml, which now follows it; every value carries its
+# source; "TBD — placeholder" means not yet fixed.
 
 [simulation]
 master_seed = 20260101                    # arbitrary

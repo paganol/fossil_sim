@@ -97,7 +97,7 @@ $(-1)^k$, a residual of about $2\times10^{-3}$ of a smooth spectrum. The choices
 are the Norton–Beer weak, medium and strong functions {cite}`norton1976`,
 $A = \sum_i c_i (1 - u^2)^i$, Hann, $\cos^2(\pi u/2)$, triangular,
 $1 - u$, and Kaiser, $I_0\bigl(\beta\sqrt{1 - u^2}\bigr)/I_0(\beta)$ with
-$\beta$ = `ifg.kaiser_beta` (default 6), with $u = |x|/x_\mathrm{max}$. On the baseline (bin at 1005 GHz):
+$\beta$ = `ifg.kaiser_beta` (default 6), with $u = |x|/x_\mathrm{max}$. On the 15 GHz-harmonic grid of the tests (bin at 1005 GHz):
 
 | `apodization` | FWHM | first sidelobe | σ per bin | ρ(k, k+1) | ρ(k, k+2) |
 |---|---|---|---|---|---|
@@ -226,7 +226,7 @@ interpolated one-sided), so the sky and the cache include those points; the
 bin centres need not be grid points, so any step is allowed.
 
 Fitted bins of a dust spectrum (modified blackbody, $\beta$ = 1.55,
-$T$ = 19.6 K) through the top-hat HF band of the baseline, largest error
+$T$ = 19.6 K) through the top-hat HF band (200–2000 GHz) of the tests, largest error
 relative to the largest value (`test/test_generation_quadrature.py`):
 midpoint $2.7\times10^{-2}$ at 1 GHz and $1.4\times10^{-2}$ at 0.5 GHz;
 cubic $1.8\times10^{-8}$ at 15 GHz and $2.3\times10^{-10}$ at 5 GHz (the
@@ -243,7 +243,7 @@ built on it. The cache key includes the frequencies: a new generation grid
 (or switching `ifg.simulate` on with one set) needs a new cache, about
 $3 \times 16$ bytes per frequency and $a_{\ell m}$ ($I$ and the two Doppler
 $K$ cubes), 2.4 GB for 690 frequencies at $\ell_\mathrm{max}$ = 383 against
-0.5 GB for the 132 bins. Build it once before parallel runs with
+0.5 GB for the 130 bins. Build it once before parallel runs with
 `scripts/build_static_sky.py config.toml`, where pysm3 can download its
 templates (on clusters, a node with network access).
 
@@ -461,7 +461,8 @@ terms of the interferogram.
 **Unmodulated term.** $\sum_k f_k (I_1 + I_2)\,\Delta\nu$, the sky integrated
 over the whole band, varies during the IFG and leaks into the cosine
 amplitudes of every bin. In the spectrum of one DU this is the larger part (in
-the Galactic plane, about 0.1 MJy/sr in every HF bin of the baseline). A
+the Galactic plane, about 0.1 MJy/sr in every HF bin of the former baseline,
+30–200–2000 GHz). A
 beam-size source crossed at the IFG centre changes the recovered spectrum of a
 DU by a few per cent of its amplitude, most on the bins where the source is
 faint compared with the band total. The leakage has the same sign in the L
@@ -475,7 +476,7 @@ moves little power, but a sharp band edge is a step in the measured spectrum,
 which the convolution smears asymmetrically onto the bins next to it. This
 part survives in the sky estimate. It is largest at the top of the HF band,
 where the band ends on the bright dust spectrum. In the Galactic plane, for
-the baseline with top-hat bands, it grows by about 4 times per bin towards
+the former baseline (30–200–2000 GHz) with top-hat bands, it grows by about 4 times per bin towards
 the 2000 GHz edge: 0.0014 MJy/sr at 1500 GHz, 0.015 at 1950 GHz, 0.31 at
 1995 GHz. In the full-mission maps with photon noise (nside 64) it reaches
 650σ per pixel in the 1995 GHz bin. It is not numerical: generating each
@@ -488,7 +489,7 @@ IFGs give 0.20 MJy/sr at 1995 GHz with top-hat bands and 0.0003 MJy/sr with
 cosine edges (former `band_edge_fraction = 0.1`: edges of 3, 20 and 200 GHz); with cosine edges only about
 0.005 MJy/sr remains, spread over the transition (1900–2100 GHz), and the
 bins inside the band improve 10–60 times. The full-mission maps confirm it
-(baseline with photon noise, nside 64, rms over the sky of the difference
+(former baseline with photon noise, nside 64, rms over the sky of the difference
 with and without sky change, in units of the noise per pixel): with cosine
 edges the HF bins away from the edges go from 3σ to 0.05–0.1σ and the
 1995 GHz bin from 650σ to 1.3σ, while the bins inside the transitions keep

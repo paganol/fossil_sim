@@ -103,7 +103,7 @@ systematics): each output sees
 
 $P(x) = \\sum_\\nu w(\\nu)\\,[I_1 + I_2 + s\\,(I_1 - I_2)\\cos(2\\pi\\nu x/c)]\\,\\Delta\\nu$,\n\nwith $x$ the optical path difference ($x = 2\\delta$ for mirror position $\\delta$ in the\nStep2 formula; the factor is a TBD config parameter),
 $s = +1$ for the L output and $-1$ for the R output, and $w(\\nu)$ the
-band of the detector unit (LF below 200 GHz, HF above). OPD range and
+band of the detector unit (LF below 300 GHz, HF above). OPD range and
 sampling are TBD placeholders from `configs/baseline.toml`."""),
     code("""from pathlib import Path
 
@@ -217,7 +217,7 @@ $C/N$. Without apodization the bins are nearly independent; apodization
 correlates neighbouring bins (Norton–Beer medium: 0.57; Kaiser with a large
 β, more bins). 1/f noise adds at most a few percent between the lowest LF
 bins. LF and HF bins come from different DUs and are uncorrelated: the
-blocks break at the 200 GHz dichroic split (zoom on 105–300 GHz)."""),
+blocks break at the 300 GHz dichroic split (zoom on 200–395 GHz)."""),
     code("""from fossil_sim.noise import sky_estimate_noise_covariance
 
 fig, axes = plt.subplots(1, 3, figsize=(13, 4))
@@ -226,7 +226,7 @@ for ax, (apodization, beta) in zip(axes, cases):
     cfg = replace(simulated, ifg=replace(simulated.ifg, apodization=apodization, kaiser_beta=beta))
     covariance = sky_estimate_noise_covariance(cfg, freq_ghz, list(dus.values()))
     sigma = np.sqrt(np.diag(covariance))
-    zoom = (freq_ghz >= 105) & (freq_ghz <= 300)  # around the 200 GHz dichroic split
+    zoom = (freq_ghz >= 200) & (freq_ghz <= 395)  # around the 300 GHz dichroic split
     half = config.instrument.freq_step_ghz / 2
     extent = (freq_ghz[zoom][0] - half, freq_ghz[zoom][-1] + half) * 2
     image = ax.imshow((covariance / np.outer(sigma, sigma))[np.ix_(zoom, zoom)], cmap="RdBu_r",
@@ -322,7 +322,7 @@ k_galactic, k_cmb = static.sample_doppler(vectors)
 doppler = static_doppler_mjy_sr(k_galactic, vectors, v_orbit) + static_doppler_mjy_sr(
     k_cmb, vectors, solar_velocity_km_s(sky) + v_orbit)
 fig = plt.figure(figsize=(12, 7))
-for k, freq in enumerate((150, 1005)):
+for k, freq in enumerate((155, 1010)):
     i = np.argmin(np.abs(grid_ghz - freq))
     hp.mollview(static_maps[:, i], fig=fig, sub=(2, 2, k + 1), norm="hist",
                 title=f"Static sky, {freq} GHz", unit="MJy/sr")
@@ -332,8 +332,8 @@ for k, freq in enumerate((150, 1005)):
 
 zodipy (planck18 model) seen from the spacecraft at mission start: brightest
 along the ecliptic and towards the Sun, rising steeply with frequency. FOSSIL
-only observes at about 90° elongation (the great circle perpendicular to the
-anti-Sun Spin axis)."""),
+only observes at about 87–103° elongation (circles of 85° radius about a Spin
+axis within 7.5° of the anti-Sun direction)."""),
     code("""from fossil_sim.input_sky import ZodiacalLight
 
 zodi = ZodiacalLight(config, orbit, np.array([545.0, 1500.0]))
