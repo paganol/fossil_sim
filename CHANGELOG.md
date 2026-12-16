@@ -8,6 +8,8 @@ tagged releases.
 
 Changes on `main` that are not in a release yet.
 
+## 0.2.0 (2026-12-16)
+
 - New layout of the configuration file, grouping what the mission does, what
   the instrument is, what the sky is and how we simulate; the former layout
   is rejected with a message naming where each section went. Same values,
@@ -34,6 +36,7 @@ Changes on `main` that are not in a release yet.
     sub-section they need: `frequency_grid_ghz` and `detector_units` take
     `instrument.spectral`, `etendue_m2_sr` `instrument.optics`,
     `opd_samples_m` and `mirror_positions_m` `instrument`.
+  Reference PR: [#59](https://github.com/paganol/fossil_sim/pull/59).
 
 - `baseline.toml` takes the values of `step2.toml`, the published concept,
   with the new orbit and scanning law: 4-year mission (1461 d), grid and band
@@ -48,9 +51,10 @@ Changes on `main` that are not in a release yet.
   and a generation grid step must also divide 50 GHz. The unit tests of the
   IFG machinery keep the former 30 GHz grid (`harmonic_grid_config`). The
   Static-sky cubes of the baseline are rebuilt (new cache key).
+  Reference PR: [#58](https://github.com/paganol/fossil_sim/pull/58).
 
-- Lissajous orbit with a radial term and named presets. `[orbit] preset`
-  selects `"wmap_lissajous"` (the former default orbit),
+- Lissajous orbit with a radial term and named presets.
+  `[spacecraft.orbit] preset` selects `"wmap_lissajous"` (the former default orbit),
   `"narrow_lissajous"` (small orbit of the mission team: A_y = 180×10³ km,
   A_x = A_y / 3.2, A_z = 150×10³ km, periods 147 and 183 d; no eclipse,
   closest approach to the Sun–Earth line 20.8×10³ km on day 72; now used by
@@ -63,6 +67,7 @@ Changes on `main` that are not in a release yet.
   `lissajous_phase_{xy,z}_deg`; the former `lissajous_radius{1,2}_km`,
   `lissajous_freq{1,2}_cycles_yr` and `lissajous_phase_deg` are rejected.
   New `fossil_sim.orbit.lissajous_offsets`, `fossil_sim.config.ORBIT_PRESETS`.
+  Reference PR: [#56](https://github.com/paganol/fossil_sim/pull/56).
 
 - Planck-like scanning law in `baseline.toml` and `step2.toml`:
   `spin_boresight_angle_deg` = 85°, `precession_amplitude_deg` = 7.5° and
@@ -71,9 +76,10 @@ Changes on `main` that are not in a release yet.
   The sky is covered at 96 % in 183 days, 99 % in ~195 days and 99.9 % in
   ~260 days, from ≥ 99.9 % in 183 days; the Solar Aspect Angle reaches
   7.85° (max 10°). The step between IFGs along the circle is 0.498°.
+  Reference PR: [#57](https://github.com/paganol/fossil_sim/pull/57).
 
 - The étendue is now the telescope one, derived from the new
-  `instrument.aperture_diameter_m` (0.40 m, projected M1) and the beam:
+  `instrument.optics.aperture_diameter_m` (0.40 m, projected M1) and the beam:
   AΩ = 2.71 cm² sr in `baseline.toml` and `step2.toml` with the top-hat
   beam below (`fossil_sim.instrument.etendue_m2_sr`,
   `beam_solid_angle_sr`). `noise.etendue_cm2_sr` is removed (a config that
@@ -83,8 +89,9 @@ Changes on `main` that are not in a release yet.
   goes to 1.15×10⁻¹⁶ (LF) and 1.76×10⁻¹⁶ W/√Hz (HF) in the baseline, and the
   Step2 mission sensitivity to 1.20 (LF) and 0.99 Jy/sr (HF), from 1.14 and
   0.91 with 3 cm² sr.
+  Reference PR: [#55](https://github.com/paganol/fossil_sim/pull/55).
 
-- `instrument.beam_shape` = `"top_hat"` (default): a cylinder of full width
+- `instrument.optics.beam_shape` = `"top_hat"` (default): a cylinder of full width
   `beam_fwhm_deg`, closer to a multimode beam, or `"gaussian"` of FWHM
   `beam_fwhm_deg` (the earlier beam). `baseline.toml` and `step2.toml` use
   a 3° top-hat (instrument team) instead of the 1.6° Gaussian; the
@@ -96,6 +103,14 @@ Changes on `main` that are not in a release yet.
   top-hat, so Gaussian caches stay valid). New `fossil_sim.beam`
   (`beam_solid_angle_sr`, `beam_window`); `dipole_beam_factor` takes the
   shape.
+  Reference PR: [#55](https://github.com/paganol/fossil_sim/pull/55).
+
+- `sky.include_orbital_velocity = false` now removes the orbital dipole from
+  the whole signal, not only from the Isotropic backgrounds: no Doppler for
+  the Galactic part of the Static sky, solar Doppler only for its
+  cosmological part. Pointing and zodiacal light still use the orbit.
+  Baseline configurations keep `true`; default results unchanged.
+  Reference PR: [#54](https://github.com/paganol/fossil_sim/pull/54).
 
 ## 0.1.12 (2026-11-29)
 
