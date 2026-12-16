@@ -12,8 +12,8 @@ from fossil_sim.spectra import blackbody_mjy_sr
 
 
 def test_modes_signs_and_sky_estimate(config):
-    freq_ghz = frequency_grid_ghz(config.instrument)
-    dus = detector_units(config.instrument)
+    freq_ghz = frequency_grid_ghz(config.instrument.spectral)
+    dus = detector_units(config.instrument.spectral)
     modes = np.array([MODE_CODES[m] for m in ("B10", "B01", "B00", "B11")])
     sky = np.stack([blackbody_mjy_sr(freq_ghz, 2.7 + 0.01 * i) for i in range(4)])
     port_k = np.array([[2.6, 2.8]] * 4)

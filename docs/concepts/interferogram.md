@@ -65,7 +65,7 @@ band-limited input.
 The interferogram and recovery functions accept an optional `freq_step_ghz`
 bin width. It defaults to the spacing between the first two grid frequencies;
 for a single bin it must be supplied explicitly. The simulation always passes
-`instrument.freq_step_ghz`, so single-bin configurations are supported in both
+`instrument.spectral.freq_step_ghz`, so single-bin configurations are supported in both
 the spectral and IFG domains.
 
 ### Apodization
@@ -287,7 +287,7 @@ The band mask $w$ becomes a transmission with cosine edges
 ({meth}`fossil_sim.instrument.DetectorUnit.transmission`): at each edge $e$
 (band limits and dichroic split) it varies as $\tfrac12(1 + \sin\pi t)$,
 $t = (\nu - e) / w$, over $|t| \le \tfrac12$, with $w$ =
-`instrument.band_edge_width_ghz` the same width in GHz at every edge (0 =
+`instrument.spectral.band_edge_width_ghz` the same width in GHz at every edge (0 =
 top-hat, the baseline; e.g. 30 GHz, a placeholder until the filter
 specifications; below $2\,\nu_\mathrm{min}$ so the transmission stays above
 0 GHz). The two DUs of an output share the dichroic edge and sum to 1.
@@ -348,7 +348,7 @@ A measured or designed filter can replace this band model. In the
 configuration,
 
 ```toml
-[instrument]
+[instrument.spectral]
 filter_lf_path = "filters/lf.txt"   # LF-L and LF-R
 filter_hf_path = "filters/hf.txt"   # HF-L and HF-R
 ```

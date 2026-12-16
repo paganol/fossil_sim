@@ -6,7 +6,7 @@ optical path difference x is
     P(x) = m ∫ w(ν) [I₁(ν) + I₂(ν) + s (I₁(ν) − I₂(ν)) cos(2π ν x / c)] dν,
 
 in MJy/sr × GHz (optical efficiency and étendue not included), with m the
-``modulation_efficiency`` (provisional, see ``fossil_sim.noise``). The mirror
+``instrument.fts.modulation_efficiency``. The mirror
 position is δ = x / ``opd_per_mirror_position``; the Step2 formula
 cos(4π ν δ / c) corresponds to a factor 2 (TBD with the FTS team). The
 integral is a quadrature on the generation grid (:class:`GenerationWeights`):
@@ -29,19 +29,19 @@ from dataclasses import dataclass
 import numpy as np
 from numba import njit, prange
 
-from .config import IFGConfig
+from .config import InstrumentConfig
 from .constants import C_LIGHT_M_S
 from .instrument import DetectorUnit
 
 
-def opd_samples_m(config: IFGConfig) -> np.ndarray:
+def opd_samples_m(config: InstrumentConfig) -> np.ndarray:
     """Symmetric scan of the optical path difference, from −x_max to +x_max."""
-    return np.linspace(-config.max_opd_m, config.max_opd_m, config.samples_per_ifg)
+    return np.linspace(-config.max_opd_m, config.max_opd_m, config.fts.samples_per_ifg)
 
 
-def mirror_positions_m(config: IFGConfig) -> np.ndarray:
+def mirror_positions_m(config: InstrumentConfig) -> np.ndarray:
     """Mirror positions δ corresponding to :func:`opd_samples_m`."""
-    return opd_samples_m(config) / config.opd_per_mirror_position
+    return opd_samples_m(config) / config.fts.opd_per_mirror_position
 
 
 def _frequency_step_ghz(freq_ghz: np.ndarray, freq_step_ghz: float | None) -> float:

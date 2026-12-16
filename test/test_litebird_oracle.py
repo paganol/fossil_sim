@@ -34,13 +34,11 @@ def test_boresight_matches_litebird_sim(config, orbit):
     # Axis in the ecliptic: with Precession litebird_sim rotates the origin of
     # the spin phase with the axis, ours stays at the point closest to the
     # north pole (the precessing axis is checked below)
-    config = replace(
-        config, scanning=replace(config.scanning, precession_amplitude_deg=0.0)
-    )
+    config = config.updated(spacecraft={"attitude": {"precession_amplitude_deg": 0.0}})
     timeline = cycle_timeline(config, 3)
     pointing = cycle_pointing(config, orbit, timeline)
     longitude_rad = ring_axis_longitudes_rad(config, orbit, 3)
-    beta_rad = np.deg2rad(config.scanning.spin_boresight_angle_deg)
+    beta_rad = np.deg2rad(config.spacecraft.attitude.spin_boresight_angle_deg)
     detector = [np.sin(beta_rad), 0.0, np.cos(beta_rad)]
     for i in np.linspace(0, 69 * 720 - 1, 300).astype(int):
         phase_rad = (
@@ -58,9 +56,11 @@ def test_boresight_matches_litebird_sim(config, orbit):
 
 def test_precessing_axis_matches_litebird_sim(config, orbit):
     sc = replace(
-        config.scanning, precession_amplitude_deg=5.0, precession_period_days=20.0
+        config.spacecraft.attitude,
+        precession_amplitude_deg=5.0,
+        precession_period_days=20.0,
     )
-    cfg = replace(config, scanning=sc)
+    cfg = config.updated(spacecraft={"attitude": sc})
     tl = cfg.timeline
     alpha_rad = np.deg2rad(sc.precession_amplitude_deg)
     for cycle_id in (0, 5, 11):

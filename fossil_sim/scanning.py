@@ -64,7 +64,7 @@ def ring_axis_longitudes_rad(
     config: Config, orbit: L2Orbit, cycle_id: int
 ) -> np.ndarray:
     """Nominal Spin-axis ecliptic longitude of each Ring of a cycle."""
-    tl, sc = config.timeline, config.scanning
+    tl, sc = config.timeline, config.spacecraft.attitude
     cycle_start_s = cycle_id * tl.cycle_duration_s
     ring_duration_s = tl.scans_per_ring * tl.scan_duration_s
     rings = np.arange(tl.rings_per_cycle)
@@ -87,7 +87,7 @@ def ring_axis_longitudes_rad(
 
 def ring_spin_axes(config: Config, orbit: L2Orbit, cycle_id: int) -> np.ndarray:
     """Spin axis (unit vector, J2000 ecliptic) of each Ring of a cycle."""
-    tl, sc = config.timeline, config.scanning
+    tl, sc = config.timeline, config.spacecraft.attitude
     longitude_rad = ring_axis_longitudes_rad(config, orbit, cycle_id)
     nominal = np.stack(
         [np.cos(longitude_rad), np.sin(longitude_rad), np.zeros_like(longitude_rad)],
@@ -145,7 +145,7 @@ def cycle_pointing(
         axes,
         ring,
         spin_phase_rad,
-        np.deg2rad(config.scanning.spin_boresight_angle_deg),
+        np.deg2rad(config.spacecraft.attitude.spin_boresight_angle_deg),
         boresight,
     )
     anti_sun = orbit.anti_sun_direction(timeline.time_mid_s)
@@ -176,7 +176,7 @@ def ring_circles(
         axes,
         ring,
         np.tile(phase_rad, axes.shape[0]),
-        np.deg2rad(config.scanning.spin_boresight_angle_deg),
+        np.deg2rad(config.spacecraft.attitude.spin_boresight_angle_deg),
         out,
     )
     return out.reshape(axes.shape[0], n_ifg, 3)

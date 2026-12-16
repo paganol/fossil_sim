@@ -38,13 +38,13 @@ def test_y_distortion_null_at_217_ghz(config):
 
 def test_ifg_round_trip_and_output_signs(config):
     t_cmb_k = config.sky.t_cmb_k
-    freq_ghz = frequency_grid_ghz(config.instrument)
-    delta_m = opd_samples_m(config.ifg)
+    freq_ghz = frequency_grid_ghz(config.instrument.spectral)
+    delta_m = opd_samples_m(config.instrument)
     sky = blackbody_mjy_sr(freq_ghz, t_cmb_k) + y_distortion_mjy_sr(
         freq_ghz, 1e-5, t_cmb_k
     )
     bbir = blackbody_mjy_sr(freq_ghz, 2.725)
-    dus = {du.name: du for du in detector_units(config.instrument)}
+    dus = {du.name: du for du in detector_units(config.instrument.spectral)}
     for name in ("LF-L", "HF-R"):
         du = dus[name]
         ifg = interferogram(freq_ghz, sky, bbir, du, delta_m)
@@ -62,19 +62,23 @@ def test_ifg_round_trip_and_output_signs(config):
 
 def test_mirror_positions_follow_opd_factor(config):
     # Step2 formula cos(4π ν δ / c): δ_max = c / (4 Δν) = 5 mm for 15 GHz bins
-    assert np.max(mirror_positions_m(config.ifg)) == pytest.approx(
+    assert np.max(mirror_positions_m(config.instrument)) == pytest.approx(
         299792458.0 / (4 * 15e9), rel=1e-12
     )
-    assert np.allclose(mirror_positions_m(config.ifg) * 2, opd_samples_m(config.ifg))
+    assert np.allclose(
+        mirror_positions_m(config.instrument) * 2, opd_samples_m(config.instrument)
+    )
 
 
 @pytest.mark.parametrize("frequency_ghz", [100.0, 300.0])
 def test_single_bin_interferogram_uses_explicit_width(config, frequency_ghz):
     freq_ghz = np.array([frequency_ghz])
     du = next(
-        du for du in detector_units(config.instrument) if du.band_mask(freq_ghz)[0]
+        du
+        for du in detector_units(config.instrument.spectral)
+        if du.band_mask(freq_ghz)[0]
     )
-    opd_m = opd_samples_m(config.ifg)
+    opd_m = opd_samples_m(config.instrument)
     sky, bbir = np.array([10.0]), np.array([3.0])
     width_ghz, efficiency = 15.0, 0.25
     ifg = interferogram(
@@ -98,9 +102,9 @@ def test_single_bin_interferogram_uses_explicit_width(config, frequency_ghz):
 
 @pytest.mark.parametrize("width_ghz", [np.nan, 10.0])
 def test_explicit_width_must_match_grid(config, width_ghz):
-    freq_ghz = frequency_grid_ghz(config.instrument)
-    du = detector_units(config.instrument)[0]
-    opd_m = opd_samples_m(config.ifg)
+    freq_ghz = frequency_grid_ghz(config.instrument.spectral)
+    du = detector_units(config.instrument.spectral)[0]
+    opd_m = opd_samples_m(config.instrument)
     port = np.ones(freq_ghz.size)
     with pytest.raises(ValueError, match="freq_step_ghz"):
         interferogram(freq_ghz, port, port, du, opd_m, freq_step_ghz=width_ghz)
@@ -108,14 +112,14 @@ def test_explicit_width_must_match_grid(config, width_ghz):
 
 def test_single_bin_rejects_nan_width(config):
     freq_ghz = np.array([300.0])
-    du = detector_units(config.instrument)[1]
+    du = detector_units(config.instrument.spectral)[1]
     with pytest.raises(ValueError, match="freq_step_ghz"):
         interferogram(
             freq_ghz,
             np.ones(1),
             np.ones(1),
             du,
-            opd_samples_m(config.ifg),
+            opd_samples_m(config.instrument),
             freq_step_ghz=np.nan,
         )
 
@@ -127,7 +131,10 @@ def test_frequency_grid_excludes_maximum(config, fmin, fmax, step, size):
     from dataclasses import replace
 
     inst = replace(
-        config.instrument, freq_min_ghz=fmin, freq_max_ghz=fmax, freq_step_ghz=step
+        config.instrument.spectral,
+        freq_min_ghz=fmin,
+        freq_max_ghz=fmax,
+        freq_step_ghz=step,
     )
     grid = frequency_grid_ghz(inst)
     assert grid.size == size
@@ -186,9 +193,9 @@ def test_apodization_windows():
 
 @pytest.mark.parametrize("name", APODIZED)
 def test_apodized_fit_keeps_smooth_level_and_rejects_constant(config, name):
-    freq_ghz = frequency_grid_ghz(config.instrument)
-    opd_m = opd_samples_m(config.ifg)
-    du = detector_units(config.instrument)[1]
+    freq_ghz = frequency_grid_ghz(config.instrument.spectral)
+    opd_m = opd_samples_m(config.instrument)
+    du = detector_units(config.instrument.spectral)[1]
     solver = differential_spectrum_solver(freq_ghz, du, opd_m, apodization=name)
     # the rows still annihilate a constant (unmodulated term)
     assert np.abs(solver @ np.ones(opd_m.size)).max() < 1e-12
@@ -212,9 +219,9 @@ def test_apodized_fit_is_the_line_shape_of_the_input(config, name):
     sampled cosines are not exactly orthogonal: endpoints included,
     c / (2 x_max) ≠ Δν) leaked the edge bin into every bin with sign (−1)^k,
     a residual of ~2e-3 of a smooth spectrum."""
-    freq_ghz = frequency_grid_ghz(config.instrument)
-    opd_m = opd_samples_m(config.ifg)
-    du = detector_units(config.instrument)[1]
+    freq_ghz = frequency_grid_ghz(config.instrument.spectral)
+    opd_m = opd_samples_m(config.instrument)
+    du = detector_units(config.instrument.spectral)[1]
     band = du.band_mask(freq_ghz)
     dust = 1e-4 * blackbody_mjy_sr(freq_ghz, 18.0) * (freq_ghz / 353.0) ** 1.5
     ifg = interferogram(freq_ghz, dust, np.zeros(freq_ghz.size), du, opd_m)
@@ -227,9 +234,9 @@ def test_apodized_fit_is_the_line_shape_of_the_input(config, name):
 
 
 def test_no_apodization_is_the_plain_least_squares(config):
-    freq_ghz = frequency_grid_ghz(config.instrument)
-    opd_m = opd_samples_m(config.ifg)
-    du = detector_units(config.instrument)[0]
+    freq_ghz = frequency_grid_ghz(config.instrument.spectral)
+    opd_m = opd_samples_m(config.instrument)
+    du = detector_units(config.instrument.spectral)[0]
     design = np.column_stack(
         [
             np.ones(opd_m.size),
@@ -241,9 +248,9 @@ def test_no_apodization_is_the_plain_least_squares(config):
 
 
 def test_apodization_trades_resolution_for_sidelobes_and_correlation(config):
-    freq_ghz = frequency_grid_ghz(config.instrument)
-    opd_m = opd_samples_m(config.ifg)
-    du = detector_units(config.instrument)[1]
+    freq_ghz = frequency_grid_ghz(config.instrument.spectral)
+    opd_m = opd_samples_m(config.instrument)
+    du = detector_units(config.instrument.spectral)[1]
     k = int(np.flatnonzero(freq_ghz[du.band_mask(freq_ghz)] == 1005.0)[0])
     # line shape of bin k: response to a line scanned across ±150 GHz
     nu_ghz = 1005.0 + np.linspace(-150, 150, 3001)
@@ -265,9 +272,9 @@ def test_apodization_trades_resolution_for_sidelobes_and_correlation(config):
 
 
 def test_apodized_noise_matches_solver_propagation(config):
-    freq_ghz = frequency_grid_ghz(config.instrument)
-    opd_m = opd_samples_m(config.ifg)
-    du = detector_units(config.instrument)[1]
+    freq_ghz = frequency_grid_ghz(config.instrument.spectral)
+    opd_m = opd_samples_m(config.instrument)
+    du = detector_units(config.instrument.spectral)[1]
     solver = differential_spectrum_solver(
         freq_ghz, du, opd_m, apodization="norton_beer_medium"
     )
@@ -279,9 +286,9 @@ def test_apodized_noise_matches_solver_propagation(config):
 
 def test_triangular_line_shape_is_sinc_squared(config):
     """FWHM 1.772 c / (2 x_max) (26.6 GHz at baseline), sidelobes never negative."""
-    freq_ghz = frequency_grid_ghz(config.instrument)
-    opd_m = opd_samples_m(config.ifg)
-    du = detector_units(config.instrument)[1]
+    freq_ghz = frequency_grid_ghz(config.instrument.spectral)
+    opd_m = opd_samples_m(config.instrument)
+    du = detector_units(config.instrument.spectral)[1]
     k = int(np.flatnonzero(freq_ghz[du.band_mask(freq_ghz)] == 1005.0)[0])
     nu_ghz = 1005.0 + np.linspace(-150, 150, 3001)
     solver = differential_spectrum_solver(freq_ghz, du, opd_m, apodization="triangular")
@@ -298,9 +305,9 @@ def test_triangular_line_shape_is_sinc_squared(config):
 
 def test_kaiser_beta_trades_resolution_for_sidelobes(config):
     """Larger β: wider line shape, lower sidelobes, smaller and more correlated noise."""
-    freq_ghz = frequency_grid_ghz(config.instrument)
-    opd_m = opd_samples_m(config.ifg)
-    du = detector_units(config.instrument)[1]
+    freq_ghz = frequency_grid_ghz(config.instrument.spectral)
+    opd_m = opd_samples_m(config.instrument)
+    du = detector_units(config.instrument.spectral)[1]
     k = int(np.flatnonzero(freq_ghz[du.band_mask(freq_ghz)] == 1005.0)[0])
     nu_ghz = 1005.0 + np.linspace(-150, 150, 3001)
     lines = modulation_matrix(nu_ghz, opd_m)
@@ -324,8 +331,8 @@ def test_kaiser_beta_trades_resolution_for_sidelobes(config):
 
 def test_fit_basis_covers_the_transmission_support(config):
     """Top-hat: the band bins; cosine edges: every bin whose cell meets the support."""
-    freq_ghz = frequency_grid_ghz(config.instrument)
-    lf, hf = detector_units(config.instrument)[:2]
+    freq_ghz = frequency_grid_ghz(config.instrument.spectral)
+    lf, hf = detector_units(config.instrument.spectral)[:2]
     for du in (lf, hf):
         np.testing.assert_array_equal(
             fit_frequencies_ghz(freq_ghz, du), freq_ghz[du.band_mask(freq_ghz)]
@@ -339,7 +346,7 @@ def test_fit_basis_covers_the_transmission_support(config):
         fit_frequencies_ghz(freq_ghz, lf, lf.support_ghz(40.0)),
         np.arange(15.0, 226.0, 15.0),
     )
-    opd_m = opd_samples_m(config.ifg)
+    opd_m = opd_samples_m(config.instrument)
     np.testing.assert_array_equal(
         differential_spectrum_solver(freq_ghz, hf, opd_m, support_ghz=None),
         differential_spectrum_solver(freq_ghz, hf, opd_m),
@@ -374,9 +381,9 @@ def test_widened_fit_basis_removes_the_edge_leakage(config):
     """50 GHz cosine edges: the HF transmission reaches 2025 GHz; with the
     band-only basis that signal spreads over the band as a (−1)^k ripple of
     ~6e-4, with the widened basis it stays in its own bins. No noise penalty."""
-    freq_ghz = frequency_grid_ghz(config.instrument)
-    opd_m = opd_samples_m(config.ifg)
-    hf, edge = detector_units(config.instrument)[1], 50.0
+    freq_ghz = frequency_grid_ghz(config.instrument.spectral)
+    opd_m = opd_samples_m(config.instrument)
+    hf, edge = detector_units(config.instrument.spectral)[1], 50.0
     band = freq_ghz[hf.band_mask(freq_ghz)]
 
     def dust(nu):
@@ -406,9 +413,9 @@ def test_widened_fit_basis_removes_the_edge_leakage(config):
 
 def test_widened_fit_basis_is_exact_on_the_fit_basis(config):
     """A comb on the band bins (instrument-grid IFG) is still recovered exactly."""
-    freq_ghz = frequency_grid_ghz(config.instrument)
-    opd_m = opd_samples_m(config.ifg)
-    hf = detector_units(config.instrument)[1]
+    freq_ghz = frequency_grid_ghz(config.instrument.spectral)
+    opd_m = opd_samples_m(config.instrument)
+    hf = detector_units(config.instrument.spectral)[1]
     sky, bbir = blackbody_mjy_sr(freq_ghz, 2.7255), blackbody_mjy_sr(freq_ghz, 2.73)
     ifg = interferogram(freq_ghz, sky, bbir, hf, opd_m)
     for name in ("none", "norton_beer_medium"):
@@ -433,9 +440,9 @@ def test_widened_fit_basis_is_exact_on_the_fit_basis(config):
 
 def test_fit_basis_choices(config):
     """band: the band bins; support: the default; nyquist: every bin up to Nyquist."""
-    freq_ghz = frequency_grid_ghz(config.instrument)
-    opd_m = opd_samples_m(config.ifg)
-    lf, hf = detector_units(config.instrument)[:2]
+    freq_ghz = frequency_grid_ghz(config.instrument.spectral)
+    opd_m = opd_samples_m(config.instrument)
+    lf, hf = detector_units(config.instrument.spectral)[:2]
     nyquist = nyquist_frequency_ghz(opd_m)
     assert nyquist == pytest.approx(3832.5)  # matched x_max, 512 samples
     for du in (lf, hf):
@@ -463,10 +470,10 @@ def test_nyquist_fit_basis_is_the_fft_of_the_samples(config, du_index):
     nyquist solver equals ducc0's FFT."""
     import ducc0
 
-    freq_ghz = frequency_grid_ghz(config.instrument)
-    opd_m = opd_samples_m(config.ifg)
-    du = detector_units(config.instrument)[du_index]
-    m, step = 0.5, config.instrument.freq_step_ghz
+    freq_ghz = frequency_grid_ghz(config.instrument.spectral)
+    opd_m = opd_samples_m(config.instrument)
+    du = detector_units(config.instrument.spectral)[du_index]
+    m, step = 0.5, config.instrument.spectral.freq_step_ghz
     solver = differential_spectrum_solver(freq_ghz, du, opd_m, m, fit_basis="nyquist")
     ifgs = np.random.default_rng(3).standard_normal((4, opd_m.size))
     length = opd_m.size - 1
@@ -484,9 +491,9 @@ def test_fit_basis_reaches_the_solvers_of_the_simulation(config):
 
     from fossil_sim.noise import ifg_solvers
 
-    freq_ghz = frequency_grid_ghz(config.instrument)
-    opd_m = opd_samples_m(config.ifg)
-    dus = detector_units(config.instrument)
+    freq_ghz = frequency_grid_ghz(config.instrument.spectral)
+    opd_m = opd_samples_m(config.instrument)
+    dus = detector_units(config.instrument.spectral)
     cfg = replace(config, ifg=replace(config.ifg, simulate=True, fit_basis="nyquist"))
     solvers = ifg_solvers(cfg, freq_ghz, dus)
     for du in dus:
@@ -494,8 +501,8 @@ def test_fit_basis_reaches_the_solvers_of_the_simulation(config):
             freq_ghz,
             du,
             opd_m,
-            cfg.noise.modulation_efficiency,
-            freq_step_ghz=config.instrument.freq_step_ghz,
+            cfg.instrument.fts.modulation_efficiency,
+            freq_step_ghz=config.instrument.spectral.freq_step_ghz,
             fit_basis="nyquist",
         )
         np.testing.assert_array_equal(solvers[du.name], expected)

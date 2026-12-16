@@ -85,7 +85,7 @@ $$
 with $g$ the gain relative to the nominal response (dimensionless), $o$ an
 offset referred to the sky and $n$ the detector noise ({doc}`noise`), which is
 outside the gain. The gain is a scalar per DU times $1 + \delta g(\nu)$, with
-$\delta g$ Gaussian of rms `response.gain_rms`, independent between bins and
+$\delta g$ Gaussian of rms `instrument.response.gain_rms`, independent between bins and
 DUs and fixed by the seed for the whole mission. The offset is the emission
 imbalance between the two arms, $o(\nu) = \varepsilon\, B_\nu(T_\mathrm{inst})$,
 with a signed emissivity $\varepsilon$ per DU: an imbalance that enters like

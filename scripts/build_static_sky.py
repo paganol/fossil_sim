@@ -25,8 +25,8 @@ start = time.perf_counter()
 sky = StaticSky(
     config.static_sky,
     sky_frequency_grid_ghz(config),
-    config.instrument.beam_fwhm_deg,
+    config.instrument.optics.beam_fwhm_deg,
     nthreads=config.simulation.resolved_nthreads,
-    beam_shape=config.instrument.beam_shape,
+    beam_shape=config.instrument.optics.beam_shape,
 )
 print(f"{sky.path}: ranks {sky.ranks}, {time.perf_counter() - start:.0f} s")

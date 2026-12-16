@@ -46,11 +46,10 @@ def blob(center, fwhm_deg=1.6):
 
 
 def ifg_config(config, sky_variation=True, noise=False):
-    return replace(
-        config,
-        ifg=replace(config.ifg, simulate=True, sky_variation=sky_variation),
-        zodi=replace(config.zodi, enabled=False),
-        noise=replace(config.noise, enabled=noise),
+    return config.updated(
+        ifg={"simulate": True, "sky_variation": sky_variation},
+        zodi={"enabled": False},
+        instrument={"detectors": {"noise": noise}},
     )
 
 
@@ -98,11 +97,10 @@ def test_without_sky_variation_circles_are_the_ifg_centres(config, orbit, table)
 
 @pytest.mark.parametrize("freq_ghz", [100.0, 300.0])
 def test_single_bin_ifg_matches_spectral(config, orbit, table, freq_ghz):
-    cfg = replace(
-        ifg_config(config, sky_variation=False),
-        instrument=replace(
-            config.instrument, freq_min_ghz=freq_ghz, freq_max_ghz=freq_ghz + 1
-        ),
+    cfg = ifg_config(config, sky_variation=False).updated(
+        instrument={
+            "spectral": {"freq_min_ghz": freq_ghz, "freq_max_ghz": freq_ghz + 1}
+        }
     )
     spectral = SignalModel(replace(cfg, ifg=config.ifg), orbit)
     model = SignalModel(cfg, orbit)
@@ -125,7 +123,7 @@ def test_sky_on_the_ring_is_interpolated_to_the_samples(config, orbit, table, sk
     )
     interpolated = np.einsum("jw,iwf->ijf", model.sample_weights, static)
     # exact sky at the sample directions: phase (k + (j + ½) / N_s) / N_I
-    n_samples = cfg.ifg.samples_per_ifg
+    n_samples = cfg.instrument.fts.samples_per_ifg
     directions = ring_circles(cfg, ring_spin_axes(cfg, orbit, 0), n_samples)
     k = table["ifg_in_scan"].astype(int)[:, None] * n_samples + np.arange(n_samples)
     exact = model.static_sky.sample(
@@ -174,17 +172,19 @@ def test_sample_noise_does_not_depend_on_slicing(config):
     cfg = ifg_config(config, noise=True)
     in_recycling = np.zeros(1000, dtype=bool)
     in_recycling[-100:] = True
-    noise = SampleNoise(cfg, detector_units(cfg.instrument)[0], 0, 3, in_recycling)
+    noise = SampleNoise(
+        cfg, detector_units(cfg.instrument.spectral)[0], 0, 3, in_recycling
+    )
     whole = noise[:]
-    assert whole.shape == (1000, cfg.ifg.samples_per_ifg)
+    assert whole.shape == (1000, cfg.instrument.fts.samples_per_ifg)
     # other block sizes, any order, repeated calls: same rows
     blocks = {start: noise[start : start + 300] for start in (900, 0, 300, 600)}
     assert np.array_equal(np.concatenate([blocks[s] for s in sorted(blocks)]), whole)
     assert np.array_equal(noise[123:457], whole[123:457])
-    assert noise[5:5].shape == (0, cfg.ifg.samples_per_ifg)
+    assert noise[5:5].shape == (0, cfg.instrument.fts.samples_per_ifg)
     # Recycling rows carry recycling_noise_factor
     ratio = whole[-100:].std() / whole[:-100].std()
-    assert ratio == pytest.approx(cfg.noise.recycling_noise_factor, rel=0.02)
+    assert ratio == pytest.approx(cfg.schedule.recycling_noise_factor, rel=0.02)
 
 
 def test_fit_noise_per_bin_matches_nominal(config, orbit):
@@ -216,7 +216,7 @@ def test_ifg_matches_sample_by_sample_evaluation(config, orbit, table, sky_stub)
     fixed = SignalModel(ifg_config(config, sky_variation=False), orbit, None)
     fixed.static_sky = model.static_sky
     row = table[10:11]
-    n_samples = cfg.ifg.samples_per_ifg
+    n_samples = cfg.instrument.fts.samples_per_ifg
     start = int(row["ifg_in_scan"][0]) * n_samples
     directions = ring_circles(cfg, ring_spin_axes(cfg, orbit, 0), n_samples)[
         int(row["ring_in_cycle"][0]), start : start + n_samples
@@ -249,15 +249,14 @@ def test_ifg_matches_sample_by_sample_evaluation(config, orbit, table, sky_stub)
 
 def test_ifg_noise_map_matches_variance_map(config):
     """IFG domain end to end: map residuals follow the propagated variance."""
-    quiet = replace(
-        ifg_config(config, sky_variation=False, noise=True),
-        static_sky=replace(config.static_sky, models=()),
+    quiet = ifg_config(config, sky_variation=False, noise=True).updated(
+        static_sky={"models": ()},
         # shorter Cooler cycle: same statistics, a few seconds
-        timeline=replace(config.timeline, scans_per_ring=4, recycling_scans=2),
+        schedule={"scans_per_ring": 4, "recycling_scans": 2},
     )
     noisy = run_simulation(quiet, num_of_cycles=1).spectral_maps
     clean = run_simulation(
-        replace(quiet, noise=replace(quiet.noise, enabled=False)), num_of_cycles=1
+        quiet.updated(instrument={"detectors": {"noise": False}}), num_of_cycles=1
     ).spectral_maps
     seen = clean.sky_count[64] > 0
     residual = noisy.sky_map(64)[:, seen] - clean.sky_map(64)[:, seen]
@@ -286,24 +285,21 @@ def test_low_rank_ifgs_equal_per_frequency_ifgs(
 
     nside = 16
     cfg = ifg_config(config)
-    cfg = replace(
-        cfg,
-        static_sky=replace(
-            cfg.static_sky, nside=nside, lmax=3 * nside - 1, cache_dir=str(tmp_path)
-        ),
-        instrument=replace(cfg.instrument, band_edge_width_ghz=30.0),
-        ifg=replace(
-            cfg.ifg,
-            generation_freq_step_ghz=5.0,
-            generation_freq_max_ghz=2200.0,
-            generation_quadrature=quadrature,
-        ),
-        response=replace(
-            cfg.response,
-            gain=(1.1, 0.9, 1.0, 1.05),
-            gain_rms=0.01,
-            offset_emissivity=(0.01, 0.02, 0.0, 0.01),
-        ),
+    cfg = cfg.updated(
+        static_sky={"nside": nside, "lmax": 3 * nside - 1, "cache_dir": str(tmp_path)},
+        instrument={
+            "spectral": {"band_edge_width_ghz": 30.0},
+            "response": {
+                "gain": (1.1, 0.9, 1.0, 1.05),
+                "gain_rms": 0.01,
+                "offset_emissivity": (0.01, 0.02, 0.0, 0.01),
+            },
+        },
+        ifg={
+            "generation_freq_step_ghz": 5.0,
+            "generation_freq_max_ghz": 2200.0,
+            "generation_quadrature": quadrature,
+        },
     )
     z = hp.pix2vec(2 * nside, np.arange(hp.nside2npix(2 * nside)))[2]
 
@@ -359,23 +355,19 @@ def test_cached_generation_weights_give_identical_ifgs(config, orbit, table):
 def test_ifg_noise_maps_follow_the_pixel_covariance(config):
     """Apodized fit and 1/f noise: the map residuals of each pixel, whitened
     with its covariance between bins, are uncorrelated with unit variance."""
-    quiet = replace(
-        ifg_config(config, sky_variation=False, noise=True),
-        static_sky=replace(config.static_sky, models=()),
-        timeline=replace(config.timeline, scans_per_ring=4, recycling_scans=2),
-    )
-    quiet = replace(
-        quiet,
-        ifg=replace(quiet.ifg, apodization="norton_beer_medium"),
-        noise=replace(quiet.noise, fknee_lf_mhz=1000.0, fknee_hf_mhz=1000.0),
+    quiet = ifg_config(config, sky_variation=False, noise=True).updated(
+        static_sky={"models": ()},
+        schedule={"scans_per_ring": 4, "recycling_scans": 2},
+        ifg={"apodization": "norton_beer_medium"},
+        instrument={"detectors": {"fknee_lf_mhz": 1000.0, "fknee_hf_mhz": 1000.0}},
     )
     noisy = run_simulation(quiet, num_of_cycles=1).spectral_maps
     clean = run_simulation(
-        replace(quiet, noise=replace(quiet.noise, enabled=False)), num_of_cycles=1
+        quiet.updated(instrument={"detectors": {"noise": False}}), num_of_cycles=1
     ).spectral_maps
     seen = np.flatnonzero(clean.sky_count[64] > 0)
     residual = noisy.sky_map(64)[:, seen] - clean.sky_map(64)[:, seen]
-    for du in detector_units(quiet.instrument)[:2]:  # LF and HF blocks
+    for du in detector_units(quiet.instrument.spectral)[:2]:  # LF and HF blocks
         band = du.band_mask(noisy.freq_ghz)
         factor = np.linalg.cholesky(noisy.noise_covariance_per_ifg[np.ix_(band, band)])
         whitened = np.linalg.solve(factor, residual[band]) * np.sqrt(

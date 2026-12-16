@@ -8,7 +8,7 @@ The model follows the one of litebird_sim (``spacecraft.py``): L2 is the
 Earth position and velocity scaled along the barycenter-Earth line, plus a
 Lissajous orbit with a radial, an along-track and an out-of-ecliptic
 component (:func:`lissajous_offsets`), whose parameters may come from a
-named preset (``[orbit] preset``, :data:`fossil_sim.config.ORBIT_PRESETS`).
+named preset (``[spacecraft.orbit] preset``, :data:`fossil_sim.config.ORBIT_PRESETS`).
 A reference orbit from the mission team can replace :class:`L2Orbit` by
 providing the same methods.
 """

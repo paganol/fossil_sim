@@ -12,7 +12,8 @@ import numpy as np
 from .beam import beam_solid_angle_sr
 from .config import (
     Config,
-    InstrumentConfig,
+    OpticsConfig,
+    SpectralConfig,
     cubic_stencil_range,
     filter_curve_path,
     uses_cubic_quadrature,
@@ -111,12 +112,12 @@ class Transmission:
 def du_transmission(config: Config, du: DetectorUnit) -> Transmission:
     """Transmission of ``du``: the LF or HF filter curve if configured, else its band.
 
-    ``instrument.filter_lf_path`` / ``filter_hf_path`` (shared by the L and
-    R DUs), else the band with ``instrument.band_edge_width_ghz`` edges.
+    ``instrument.spectral.filter_lf_path`` / ``filter_hf_path`` (shared by the L and
+    R DUs), else the band with ``instrument.spectral.band_edge_width_ghz`` edges.
     """
     path = filter_curve_path(config, du_kind(du))
     curve = None if path is None else load_filter_curve(path)
-    return Transmission(du, config.instrument.band_edge_width_ghz, curve)
+    return Transmission(du, config.instrument.spectral.band_edge_width_ghz, curve)
 
 
 def du_kind(du: DetectorUnit) -> str:
@@ -124,7 +125,7 @@ def du_kind(du: DetectorUnit) -> str:
     return du.name.split("-")[0].lower()
 
 
-def etendue_m2_sr(config: InstrumentConfig) -> float:
+def etendue_m2_sr(config: OpticsConfig) -> float:
     """Étendue AΩ of the telescope, m² sr: pupil area times beam solid angle.
 
     The solid angle is the one of ``beam_shape`` (:mod:`fossil_sim.beam`).
@@ -133,23 +134,23 @@ def etendue_m2_sr(config: InstrumentConfig) -> float:
     feedhorn étendues; the feedhorn one (nλ² ≈ 3 cm² sr, arXiv:2609.17618
     §4.3) is the larger, so the telescope sets it.
 
-    >>> from fossil_sim.config import InstrumentConfig
-    >>> inst = InstrumentConfig(60.0, 2000.0, 15.0, 50.0, 2000.0, 300.0, 3.0, 0.4)
-    >>> round(etendue_m2_sr(inst) * 1e4, 2)  # cm² sr, 3° top-hat
+    >>> from fossil_sim.config import OpticsConfig
+    >>> optics = OpticsConfig(beam_fwhm_deg=3.0, aperture_diameter_m=0.4, efficiency=1.0)
+    >>> round(etendue_m2_sr(optics) * 1e4, 2)  # cm² sr, 3° top-hat
     2.71
     """
     area_m2 = np.pi * (config.aperture_diameter_m / 2) ** 2
     return float(area_m2 * beam_solid_angle_sr(config.beam_fwhm_deg, config.beam_shape))
 
 
-def frequency_grid_ghz(config: InstrumentConfig) -> np.ndarray:
+def frequency_grid_ghz(config: SpectralConfig) -> np.ndarray:
     """Frequency bin centres ``min + k step`` below ``max`` (excluded).
 
     The bin count is an integer computed with a tolerance, so rounding in
     ``(max - min) / step`` adds no bin (``np.arange(1, 1.3, 0.1)`` has four).
 
-    >>> from fossil_sim.config import InstrumentConfig
-    >>> grid = frequency_grid_ghz(InstrumentConfig(60.0, 2000.0, 15.0, 50.0, 2000.0, 300.0, 1.6, 0.4))
+    >>> from fossil_sim.config import SpectralConfig
+    >>> grid = frequency_grid_ghz(SpectralConfig(60.0, 2000.0, 15.0, 50.0, 2000.0, 300.0))
     >>> grid[0], grid[-1], grid.size
     (np.float64(60.0), np.float64(1995.0), 130)
     """
@@ -177,11 +178,11 @@ def generation_frequency_grid_ghz(config: Config) -> np.ndarray:
     """
     step = config.ifg.generation_freq_step_ghz
     if step is None:
-        return frequency_grid_ghz(config.instrument)
+        return frequency_grid_ghz(config.instrument.spectral)
     n = int(np.floor(config.ifg.generation_freq_max_ghz / step + GRID_TOLERANCE))
     freq_ghz = step * np.arange(1, n + 1)
     used = np.zeros(freq_ghz.size, dtype=bool)
-    for du in detector_units(config.instrument):
+    for du in detector_units(config.instrument.spectral):
         used |= generation_mask(config, du, freq_ghz)
     return freq_ghz[used]
 
@@ -210,10 +211,10 @@ def sky_frequency_grid_ghz(config: Config) -> np.ndarray:
     """Frequencies the sky is evaluated on: generation grid with ``ifg.simulate``."""
     if config.ifg.simulate:
         return generation_frequency_grid_ghz(config)
-    return frequency_grid_ghz(config.instrument)
+    return frequency_grid_ghz(config.instrument.spectral)
 
 
-def detector_units(config: InstrumentConfig) -> list[DetectorUnit]:
+def detector_units(config: SpectralConfig) -> list[DetectorUnit]:
     """The four DUs, with ideal dichroic split."""
     low = (config.band_min_ghz, config.dichroic_split_ghz)
     high = (config.dichroic_split_ghz, config.band_max_ghz)

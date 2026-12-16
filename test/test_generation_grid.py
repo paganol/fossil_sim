@@ -29,20 +29,20 @@ def fine_config(config, edge_width_ghz=0.0, **ifg):
     """Generation grid of 3 GHz, midpoint sum (the cubic quadrature has its own
     tests, test_generation_quadrature.py)."""
     ifg = {"generation_quadrature": "midpoint", **ifg}
-    return replace(
-        config,
-        static_sky=replace(config.static_sky, models=()),
-        zodi=replace(config.zodi, enabled=False),
-        noise=replace(config.noise, enabled=False),
-        instrument=replace(config.instrument, band_edge_width_ghz=edge_width_ghz),
-        ifg=replace(
-            config.ifg,
-            simulate=True,
-            sky_variation=False,
-            generation_freq_step_ghz=STEP_GHZ,
-            generation_freq_max_ghz=MAX_GHZ,
+    return config.updated(
+        static_sky={"models": ()},
+        zodi={"enabled": False},
+        instrument={
+            "detectors": {"noise": False},
+            "spectral": {"band_edge_width_ghz": edge_width_ghz},
+        },
+        ifg={
+            "simulate": True,
+            "sky_variation": False,
+            "generation_freq_step_ghz": STEP_GHZ,
+            "generation_freq_max_ghz": MAX_GHZ,
             **ifg,
-        ),
+        },
     )
 
 
@@ -54,14 +54,14 @@ def table(config, orbit):
 
 def test_top_hat_transmission_is_the_band_mask(config):
     freq_ghz = np.arange(1.0, 2500.0, 0.5)
-    for du in detector_units(config.instrument):
+    for du in detector_units(config.instrument.spectral):
         np.testing.assert_array_equal(
             du.transmission(freq_ghz, 0.0), du.band_mask(freq_ghz)
         )
 
 
 def test_cosine_edges(config):
-    inst, width_ghz = config.instrument, 30.0
+    inst, width_ghz = config.instrument.spectral, 30.0
     lf, hf = detector_units(inst)[:2]
     freq_ghz = np.arange(1.0, 2500.0, 0.25)
     t_lf, t_hf = (
@@ -91,22 +91,27 @@ def test_cosine_edges(config):
 def test_generation_grid(config):
     # default: the instrument grid, in both domains
     np.testing.assert_array_equal(
-        generation_frequency_grid_ghz(config), frequency_grid_ghz(config.instrument)
+        generation_frequency_grid_ghz(config),
+        frequency_grid_ghz(config.instrument.spectral),
     )
     cfg = fine_config(config, edge_width_ghz=30.0)
     grid = generation_frequency_grid_ghz(cfg)
     np.testing.assert_allclose(np.diff(grid), STEP_GHZ)
     assert grid[-1] <= MAX_GHZ
-    assert np.all(np.isin(frequency_grid_ghz(cfg.instrument), grid))
+    assert np.all(np.isin(frequency_grid_ghz(cfg.instrument.spectral), grid))
     # only frequencies some DU transmits: the band, widened by half an edge
-    assert grid[0] > cfg.instrument.band_min_ghz - 15.0
-    assert cfg.instrument.band_max_ghz < grid[-1] < cfg.instrument.band_max_ghz + 15.0
+    assert grid[0] > cfg.instrument.spectral.band_min_ghz - 15.0
+    assert (
+        cfg.instrument.spectral.band_max_ghz
+        < grid[-1]
+        < cfg.instrument.spectral.band_max_ghz + 15.0
+    )
     np.testing.assert_array_equal(sky_frequency_grid_ghz(cfg), grid)
     # IFG-domain options in the spectral domain: ignored, with a warning
     with pytest.warns(UserWarning, match="only in the IFG domain"):
         spectral = replace(cfg, ifg=replace(cfg.ifg, simulate=False))
     np.testing.assert_array_equal(
-        sky_frequency_grid_ghz(spectral), frequency_grid_ghz(cfg.instrument)
+        sky_frequency_grid_ghz(spectral), frequency_grid_ghz(cfg.instrument.spectral)
     )
 
 
@@ -127,34 +132,34 @@ def test_generation_grid(config):
         ({}, {"band_edge_width_ghz": -10.0}),
         ({}, {"band_edge_width_ghz": 180.0}),  # overlapping edges
         ({}, {"band_edge_width_ghz": 60.0}),  # lower edge reaching 0 GHz
-        ({}, {"band_edge_fraction": 0.1}),  # replaced by band_edge_width_ghz
+        ({}, {"band_edge_fraction": 0.1}),  # unknown key
     ],
 )
 def test_invalid_generation_settings(config, ifg, instrument):
     values = config.to_dict()
     values["ifg"].update(simulate=True, **ifg)
-    values["instrument"].update(instrument)
+    values["instrument"]["spectral"].update(instrument)
     with pytest.raises(ValueError):
         config_from_dict(values)
 
 
 def test_generation_response(config):
-    cfg = replace(
-        config,
-        response=replace(
-            config.response,
-            gain=(1.02, 0.97, 1.05, 0.99),
-            gain_rms=0.05,
-            offset_emissivity=(1e-3, -2e-3, -1e-3, 5e-4),
-        ),
+    cfg = config.updated(
+        instrument={
+            "response": {
+                "gain": (1.02, 0.97, 1.05, 0.99),
+                "gain_rms": 0.05,
+                "offset_emissivity": (1e-3, -2e-3, -1e-3, 5e-4),
+            }
+        }
     )
     cfg = fine_config(cfg, edge_width_ghz=30.0)
-    freq_ghz = frequency_grid_ghz(cfg.instrument)
+    freq_ghz = frequency_grid_ghz(cfg.instrument.spectral)
     fine_ghz = generation_frequency_grid_ghz(cfg)
-    dus = detector_units(cfg.instrument)
+    dus = detector_units(cfg.instrument.spectral)
     response = true_response(cfg, freq_ghz, dus)
     fine = generation_response(cfg, freq_ghz, response, fine_ghz, dus)
-    rc = cfg.response
+    rc = cfg.instrument.response
     for i, du in enumerate(dus):
         transmits = fine_ghz[du.transmission(fine_ghz, 30.0) > 0]
         bins = freq_ghz[du.band_mask(freq_ghz)]
@@ -206,8 +211,8 @@ def test_band_edges_act_most_on_the_edge_bins(config, orbit, table):
     tapered = SignalModel(fine_config(config, edge_width_ghz=30.0), orbit).compute(
         table
     )[1]
-    freq_ghz = frequency_grid_ghz(config.instrument)
-    inst = config.instrument
+    freq_ghz = frequency_grid_ghz(config.instrument.spectral)
+    inst = config.instrument.spectral
     near_edge = np.zeros(freq_ghz.size, dtype=bool)
     for edge in (inst.band_min_ghz, inst.dichroic_split_ghz, inst.band_max_ghz):
         near_edge |= np.abs(freq_ghz - edge) < 0.05 * edge + inst.freq_step_ghz

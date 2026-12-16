@@ -30,21 +30,21 @@ def config(harmonic_grid_config):
 
 
 def quadrature_config(config, quadrature, step, edge_width_ghz=0.0, **response):
-    return replace(
-        config,
-        static_sky=replace(config.static_sky, models=()),
-        zodi=replace(config.zodi, enabled=False),
-        noise=replace(config.noise, enabled=False),
-        instrument=replace(config.instrument, band_edge_width_ghz=edge_width_ghz),
-        response=replace(config.response, **response),
-        ifg=replace(
-            config.ifg,
-            simulate=True,
-            sky_variation=False,
-            generation_freq_step_ghz=step,
-            generation_freq_max_ghz=MAX_GHZ,
-            generation_quadrature=quadrature,
-        ),
+    return config.updated(
+        static_sky={"models": ()},
+        zodi={"enabled": False},
+        instrument={
+            "detectors": {"noise": False},
+            "spectral": {"band_edge_width_ghz": edge_width_ghz},
+            "response": response,
+        },
+        ifg={
+            "simulate": True,
+            "sky_variation": False,
+            "generation_freq_step_ghz": step,
+            "generation_freq_max_ghz": MAX_GHZ,
+            "generation_quadrature": quadrature,
+        },
     )
 
 
@@ -61,7 +61,7 @@ def exact_integrals(cfg, model, du, spectrum):
     Independent of the quadrature under test: no grid, panels of 0.25 GHz
     bounded by the edge ends and the gain steps.
     """
-    width_ghz = cfg.instrument.band_edge_width_ghz
+    width_ghz = cfg.instrument.spectral.band_edge_width_ghz
     lo, hi = du.support_ghz(width_ghz)
     bins = model.freq_ghz[du.band_mask(model.freq_ghz)]
     boundaries = (bins[1:] + bins[:-1]) / 2
@@ -179,7 +179,7 @@ def test_cubic_generation_grid(config):
     cfg = quadrature_config(config, "cubic", 15.0, edge_width_ghz=30.0)
     grid = generation_frequency_grid_ghz(cfg)
     np.testing.assert_allclose(np.diff(grid), 15.0)
-    inst = cfg.instrument
+    inst = cfg.instrument.spectral
     hi = inst.band_max_ghz + 15.0
     # one point beyond the top of the transmitted band, not two; at the
     # bottom (15 GHz) the grid stops there (one-sided stencil)

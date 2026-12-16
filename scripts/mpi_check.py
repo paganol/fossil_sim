@@ -44,7 +44,7 @@ if MPI.COMM_WORLD.rank == 0:
             parallel.hit_maps.first_hit_time_s[nside],
             serial.hit_maps.first_hit_time_s[nside],
         )
-    assert config.noise.enabled  # noise realizations must match too
+    assert config.instrument.detectors.noise  # noise realizations must match too
     for nside in parallel.spectral_maps.sky_count:
         p, s = parallel.spectral_maps, serial.spectral_maps
         assert np.array_equal(p.sky_count[nside], s.sky_count[nside])

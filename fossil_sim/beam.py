@@ -1,7 +1,7 @@
 """Beam of the telescopes: solid angle and window function.
 
-Two azimuthally symmetric shapes (``instrument.beam_shape``), both set by the
-width ``instrument.beam_fwhm_deg``:
+Two azimuthally symmetric shapes (``instrument.optics.beam_shape``), both set by the
+width ``instrument.optics.beam_fwhm_deg``:
 
 - ``"gaussian"``: FWHM θ, σ = θ / √(8 ln 2);
 - ``"top_hat"``: uniform response within α = θ / 2 of the axis (a cylinder

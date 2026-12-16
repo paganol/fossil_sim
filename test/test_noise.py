@@ -32,33 +32,34 @@ from fossil_sim.noise import (
 from fossil_sim.simulation import run_simulation
 
 
-def aperture_for_etendue_m(instrument, etendue_cm2_sr):
-    """Aperture diameter giving ``etendue_cm2_sr`` with the beam of ``instrument``."""
+def aperture_for_etendue_m(optics, etendue_cm2_sr):
+    """Aperture diameter giving ``etendue_cm2_sr`` with the beam of ``optics``."""
     area_m2 = (
         etendue_cm2_sr
         * 1e-4
-        / beam_solid_angle_sr(instrument.beam_fwhm_deg, instrument.beam_shape)
+        / beam_solid_angle_sr(optics.beam_fwhm_deg, optics.beam_shape)
     )
     return 2 * np.sqrt(area_m2 / np.pi)
 
 
 def test_sigma_formula(config):
-    cfg = replace(
-        config,
-        instrument=replace(
-            config.instrument,
-            aperture_diameter_m=aperture_for_etendue_m(config.instrument, 4.0),
-        ),
-        noise=replace(
-            config.noise,
-            nep_model="fixed",
-            nep_lf_w_sqrt_hz=4.8e-16,
-            absorptivity=0.57,
-            optical_efficiency=0.9,
-            modulation_efficiency=1.0,
-        ),
+    cfg = config.updated(
+        instrument={
+            "optics": {
+                "aperture_diameter_m": aperture_for_etendue_m(
+                    config.instrument.optics, 4.0
+                ),
+                "efficiency": 0.9,
+            },
+            "detectors": {
+                "nep_model": "fixed",
+                "nep_lf_w_sqrt_hz": 4.8e-16,
+                "absorptivity": 0.57,
+            },
+            "fts": {"modulation_efficiency": 1.0},
+        }
     )
-    lf = detector_units(cfg.instrument)[0]
+    lf = detector_units(cfg.instrument.spectral)[0]
     # NEP / (√t AΩ Δν α f m), in W m⁻² Hz⁻¹ sr⁻¹, then MJy/sr
     expected = 4.8e-16 / (np.sqrt(2.0) * 4e-4 * 15e9 * 0.57 * 0.9 * 1.0) * 1e20
     assert noise_sigma_mjy_sr(cfg, lf) == pytest.approx(expected)
@@ -68,16 +69,19 @@ def test_sigma_formula(config):
 def test_sigma_from_interferogram_samples(config, modulation_efficiency):
     # End to end: NEP / √(2 δt) on each IFG sample -> least-squares spectrum;
     # its scatter must equal noise_sigma_mjy_sr (PIXIE's √(2t) gives 1/√2 of it)
-    cfg = replace(
-        config, noise=replace(config.noise, modulation_efficiency=modulation_efficiency)
+    cfg = config.updated(
+        instrument={"fts": {"modulation_efficiency": modulation_efficiency}}
     )
-    nc, t_s = cfg.noise, cfg.timeline.ifg_duration_s
-    freq_ghz = frequency_grid_ghz(cfg.instrument)
-    du = detector_units(cfg.instrument)[0]
-    opd_m = opd_samples_m(cfg.ifg)
+    inst, t_s = cfg.instrument, cfg.timeline.ifg_duration_s
+    freq_ghz = frequency_grid_ghz(cfg.instrument.spectral)
+    du = detector_units(cfg.instrument.spectral)[0]
+    opd_m = opd_samples_m(cfg.instrument)
     # W per (MJy/sr × GHz) of interferogram
     w_per_unit = (
-        etendue_m2_sr(cfg.instrument) * nc.absorptivity * nc.optical_efficiency * 1e-11
+        etendue_m2_sr(inst.optics)
+        * inst.detectors.absorptivity
+        * inst.optics.efficiency
+        * 1e-11
     )
     nep = du_nep_w_sqrt_hz(cfg, du)
     sigma_sample = nep / np.sqrt(2 * t_s / opd_m.size) / w_per_unit
@@ -108,7 +112,7 @@ def test_sigma_from_interferogram_samples(config, modulation_efficiency):
 
 
 def test_realization_keyed_and_scaled(config):
-    du = detector_units(config.instrument)[1]
+    du = detector_units(config.instrument.spectral)[1]
     recycling = np.zeros(20000, dtype=bool)
     recycling[10000:] = True
     a = du_noise_mjy_sr(config, du, 1, 7, recycling, 5)
@@ -120,14 +124,10 @@ def test_realization_keyed_and_scaled(config):
 
 
 def test_noise_map_matches_variance_map(config):
-    quiet = replace(
-        config,
-        static_sky=replace(config.static_sky, models=()),
-        zodi=replace(config.zodi, enabled=False),
-    )
+    quiet = config.updated(static_sky={"models": ()}, zodi={"enabled": False})
     noisy = run_simulation(quiet, num_of_cycles=1).spectral_maps
     clean = run_simulation(
-        replace(quiet, noise=replace(quiet.noise, enabled=False)), num_of_cycles=1
+        quiet.updated(instrument={"detectors": {"noise": False}}), num_of_cycles=1
     ).spectral_maps
     seen = clean.sky_count[64] > 0
     residual = noisy.sky_map(64)[:, seen] - clean.sky_map(64)[:, seen]
@@ -141,20 +141,27 @@ def test_noise_map_matches_variance_map(config):
 def test_ifg_variance_propagates_sample_noise(
     config, samples_per_ifg, modulation_efficiency
 ):
-    cfg = replace(
-        config,
-        ifg=replace(config.ifg, simulate=True, samples_per_ifg=samples_per_ifg),
-        noise=replace(config.noise, modulation_efficiency=modulation_efficiency),
+    cfg = config.updated(
+        ifg={"simulate": True},
+        instrument={
+            "fts": {
+                "samples_per_ifg": samples_per_ifg,
+                "modulation_efficiency": modulation_efficiency,
+            }
+        },
     )
-    freq_ghz = frequency_grid_ghz(cfg.instrument)
-    dus = detector_units(cfg.instrument)
-    opd_m = opd_samples_m(cfg.ifg)
+    freq_ghz = frequency_grid_ghz(cfg.instrument.spectral)
+    dus = detector_units(cfg.instrument.spectral)
+    opd_m = opd_samples_m(cfg.instrument)
     variance = sky_estimate_noise_variance(cfg, freq_ghz, dus)
     # Responses to unit impulses give the exact covariance of the real fit.
     # Compute sample noise directly from NEP, independently of the map formula.
-    nc = cfg.noise
+    inst = cfg.instrument
     w_per_unit = (
-        etendue_m2_sr(cfg.instrument) * nc.absorptivity * nc.optical_efficiency * 1e-11
+        etendue_m2_sr(inst.optics)
+        * inst.detectors.absorptivity
+        * inst.optics.efficiency
+        * 1e-11
     )
     for du in dus[:2]:  # LF-L and HF-L: the R DUs have the same noise
         nep = du_nep_w_sqrt_hz(cfg, du)
@@ -179,34 +186,33 @@ def coulon_reference_config(config):
     Martin-Puplett m = 1/2 (Eq. 11–12), FOSSIL bands 50–300–2000 GHz; sky and
     reference at the CMB temperature.
     """
-    return replace(
-        config,
-        instrument=replace(
-            config.instrument,
-            freq_min_ghz=50.0,
-            band_min_ghz=50.0,
-            dichroic_split_ghz=300.0,
-            band_edge_width_ghz=0.0,
-            aperture_diameter_m=aperture_for_etendue_m(config.instrument, 3.0),
-        ),
-        sky=replace(
-            config.sky,
-            t_cmb_k=2.725,
-            y=0.0,
-            mu=0.0,
-            cib_amplitude=0.0,
-            co_amplitude=0.0,
-        ),
-        bbir=replace(config.bbir, setpoints_k=(2.725,)),
-        noise=replace(
-            config.noise,
-            nep_model="photon",
-            absorptivity=0.5,
-            optical_efficiency=1.0,
-            modulation_efficiency=0.5,
-            optics_emissivity=(0.01,),
-            optics_temperature_k=(4.5,),
-        ),
+    return config.updated(
+        instrument={
+            "spectral": {
+                "freq_min_ghz": 50.0,
+                "band_min_ghz": 50.0,
+                "dichroic_split_ghz": 300.0,
+                "band_edge_width_ghz": 0.0,
+            },
+            "optics": {
+                "aperture_diameter_m": aperture_for_etendue_m(
+                    config.instrument.optics, 3.0
+                ),
+                "efficiency": 1.0,
+                "emissivity": (0.01,),
+                "temperature_k": (4.5,),
+            },
+            "bbir": {"setpoints_k": (2.725,)},
+            "detectors": {"nep_model": "photon", "absorptivity": 0.5},
+            "fts": {"modulation_efficiency": 0.5},
+        },
+        sky={
+            "t_cmb_k": 2.725,
+            "y": 0.0,
+            "mu": 0.0,
+            "cib_amplitude": 0.0,
+            "co_amplitude": 0.0,
+        },
     )
 
 
@@ -216,7 +222,7 @@ def test_photon_nep_matches_direct_integral(config):
 
     h, k, c = 6.62607015e-34, 1.380649e-23, 299792458.0
     cfg = coulon_reference_config(config)
-    for du in detector_units(cfg.instrument)[:2]:
+    for du in detector_units(cfg.instrument.spectral)[:2]:
         nu = np.linspace(du.band_min_ghz, du.band_max_ghz, 200001) * 1e9
 
         def planck(temperature, nu=nu):
@@ -236,7 +242,7 @@ def test_photon_noise_gives_coulon_sky_sensitivity(config):
     """
     cfg = coulon_reference_config(config)
     t_obs_s = 2.8 * 365.25 * 86400
-    dus = detector_units(cfg.instrument)
+    dus = detector_units(cfg.instrument.spectral)
     for du, expected_jy_sr in zip(dus[:2], (1.14, 0.91), strict=True):
         per_ifg = noise_sigma_mjy_sr(cfg, du) / np.sqrt(2)  # mean of L and R
         mission = per_ifg * np.sqrt(cfg.timeline.ifg_duration_s / t_obs_s) * 1e6
@@ -247,10 +253,10 @@ def test_photon_nep_grows_with_optics_temperature(config):
     from fossil_sim.noise import photon_nep_w_sqrt_hz
 
     cfg = coulon_reference_config(config)
-    hf = detector_units(cfg.instrument)[1]
+    hf = detector_units(cfg.instrument.spectral)[1]
     neps = [
         photon_nep_w_sqrt_hz(
-            replace(cfg, noise=replace(cfg.noise, optics_temperature_k=(t,))), hf
+            cfg.updated(instrument={"optics": {"temperature_k": (t,)}}), hf
         )
         for t in (3.0, 4.5, 10.0)
     ]
@@ -260,14 +266,14 @@ def test_photon_nep_grows_with_optics_temperature(config):
 def test_noise_model_validated(config):
     from fossil_sim.config import config_from_dict
 
-    for changes in (
-        {"nep_model": "other"},
-        {"optics_emissivity": [0.01], "optics_temperature_k": []},
-        {"optics_emissivity": [1.5], "optics_temperature_k": [4.5]},
-        {"optics_emissivity": [0.01], "optics_temperature_k": [0.0]},
+    for section, changes in (
+        ("detectors", {"nep_model": "other"}),
+        ("optics", {"emissivity": [0.01], "temperature_k": []}),
+        ("optics", {"emissivity": [1.5], "temperature_k": [4.5]}),
+        ("optics", {"emissivity": [0.01], "temperature_k": [0.0]}),
     ):
         values = config.to_dict()
-        values["noise"].update(changes)
+        values["instrument"][section].update(changes)
         with pytest.raises(ValueError):
             config_from_dict(values)
 
@@ -279,8 +285,8 @@ def test_step2_config_uses_photon_noise():
     from fossil_sim.noise import du_nep_w_sqrt_hz
 
     cfg = load_config(Path(__file__).parents[1] / "configs" / "step2.toml")
-    assert cfg.noise.nep_model == "photon"
-    lf, hf = detector_units(cfg.instrument)[:2]
+    assert cfg.instrument.detectors.nep_model == "photon"
+    lf, hf = detector_units(cfg.instrument.spectral)[:2]
     # CMB-dominated loading, plus CIB and CO in the HF band; telescope
     # étendue 2.71 cm² sr (1.7e-16 and 1.4e-16 with Coulon's 3 cm² sr)
     assert 1.55e-16 < du_nep_w_sqrt_hz(cfg, lf) < 1.65e-16
@@ -289,21 +295,21 @@ def test_step2_config_uses_photon_noise():
 
 def one_over_f_config(config, fknee_mhz=2000.0, alpha=1.0):
     """IFG domain with 1/f noise of knee ``fknee_mhz`` in both bands."""
-    return replace(
-        config,
-        ifg=replace(config.ifg, simulate=True),
-        noise=replace(
-            config.noise,
-            fknee_lf_mhz=fknee_mhz,
-            fknee_hf_mhz=fknee_mhz,
-            one_over_f_alpha=alpha,
-        ),
+    return config.updated(
+        ifg={"simulate": True},
+        instrument={
+            "detectors": {
+                "fknee_lf_mhz": fknee_mhz,
+                "fknee_hf_mhz": fknee_mhz,
+                "one_over_f_alpha": alpha,
+            }
+        },
     )
 
 
 def test_one_over_f_off_keeps_white_realization(config):
     cfg = replace(config, ifg=replace(config.ifg, simulate=True))
-    du = detector_units(cfg.instrument)[0]
+    du = detector_units(cfg.instrument.spectral)[0]
     recycling = np.zeros(600, dtype=bool)
     white = SampleNoise(cfg, du, 0, 3, recycling)[100:400]
     # first rows of chunk 0 of the seed, as drawn before the 1/f noise existed
@@ -314,7 +320,7 @@ def test_one_over_f_off_keeps_white_realization(config):
 
 def test_one_over_f_realization_independent_of_slicing(config):
     cfg = one_over_f_config(config)
-    du = detector_units(cfg.instrument)[0]
+    du = detector_units(cfg.instrument.spectral)[0]
     recycling = np.zeros(700, dtype=bool)
     recycling[600:] = True
     whole = SampleNoise(cfg, du, 0, 3, recycling)[0:700]
@@ -334,11 +340,11 @@ def test_one_over_f_spectrum(config, alpha):
     from scipy.signal import welch
 
     cfg = one_over_f_config(config, fknee_mhz=1000.0, alpha=alpha)
-    du = detector_units(cfg.instrument)[0]
+    du = detector_units(cfg.instrument.spectral)[0]
     n_ifg = 2**15
     noise = SampleNoise(cfg, du, 0, 0, np.zeros(n_ifg, dtype=bool))
     stream = noise[0:n_ifg].ravel() / sample_noise_sigma(cfg, du)
-    rate_hz = cfg.ifg.samples_per_ifg / cfg.timeline.ifg_duration_s
+    rate_hz = cfg.instrument.fts.samples_per_ifg / cfg.timeline.ifg_duration_s
     freq_hz, psd = welch(stream, fs=rate_hz, nperseg=2**16)
     psd = psd * rate_hz / 2  # one-sided PSD of unit white noise = 2 / rate
     for f in (0.1, 0.3, 1.0, 3.0, 30.0):
@@ -349,8 +355,8 @@ def test_one_over_f_spectrum(config, alpha):
 
 def test_one_over_f_variance_propagates_through_fit(config):
     cfg = one_over_f_config(config, fknee_mhz=2000.0)
-    freq_ghz = frequency_grid_ghz(cfg.instrument)
-    dus = detector_units(cfg.instrument)
+    freq_ghz = frequency_grid_ghz(cfg.instrument.spectral)
+    dus = detector_units(cfg.instrument.spectral)
     solvers = ifg_solvers(cfg, freq_ghz, dus)
     lf = dus[0]
     factor = one_over_f_variance_factor(cfg, lf, solvers[lf.name])
@@ -358,7 +364,7 @@ def test_one_over_f_variance_propagates_through_fit(config):
     assert factor[0] > 1.5 and factor[-1] < 1.1
     hf = dus[1]
     assert np.all(one_over_f_variance_factor(cfg, hf, solvers[hf.name]) < 1.1)
-    off = replace(cfg, noise=replace(cfg.noise, fknee_lf_mhz=0.0))
+    off = cfg.updated(instrument={"detectors": {"fknee_lf_mhz": 0.0}})
     assert np.all(one_over_f_variance_factor(off, lf, solvers[lf.name]) == 1)
 
     n_ifg = 20000
@@ -388,12 +394,12 @@ def test_one_over_f_validated(config):
     ):
         values = config.to_dict()
         values["ifg"].update(ifg)
-        values["noise"].update(changes)
+        values["instrument"]["detectors"].update(changes)
         with pytest.raises(ValueError):
             config_from_dict(values)
     values = config.to_dict()
     values["ifg"].update(simulate=True)
-    values["noise"].update(fknee_lf_mhz=50.0, fknee_hf_mhz=20.0)
+    values["instrument"]["detectors"].update(fknee_lf_mhz=50.0, fknee_hf_mhz=20.0)
     config_from_dict(values)
 
 
@@ -401,16 +407,16 @@ def test_apodization_reaches_solvers_and_variance(config):
     """ifg.apodization sets the fit of every DU and the propagated variance."""
     cfg = replace(config, ifg=replace(config.ifg, simulate=True))
     apodized = replace(cfg, ifg=replace(cfg.ifg, apodization="norton_beer_medium"))
-    freq_ghz = frequency_grid_ghz(cfg.instrument)
-    dus = detector_units(cfg.instrument)
+    freq_ghz = frequency_grid_ghz(cfg.instrument.spectral)
+    dus = detector_units(cfg.instrument.spectral)
     solvers = ifg_solvers(apodized, freq_ghz, dus)
     for du in dus:
         expected = differential_spectrum_solver(
             freq_ghz,
             du,
-            opd_samples_m(cfg.ifg),
-            cfg.noise.modulation_efficiency,
-            freq_step_ghz=cfg.instrument.freq_step_ghz,
+            opd_samples_m(cfg.instrument),
+            cfg.instrument.fts.modulation_efficiency,
+            freq_step_ghz=cfg.instrument.spectral.freq_step_ghz,
             apodization="norton_beer_medium",
         )
         np.testing.assert_array_equal(solvers[du.name], expected)
@@ -423,8 +429,8 @@ def test_apodization_reaches_solvers_and_variance(config):
 
 def test_kaiser_beta_reaches_solvers(config):
     cfg = replace(config, ifg=replace(config.ifg, simulate=True, apodization="kaiser"))
-    freq_ghz = frequency_grid_ghz(cfg.instrument)
-    du = detector_units(cfg.instrument)[0]
+    freq_ghz = frequency_grid_ghz(cfg.instrument.spectral)
+    du = detector_units(cfg.instrument.spectral)[0]
     for beta in (3.0, 9.0):
         solver = ifg_solvers(
             replace(cfg, ifg=replace(cfg.ifg, kaiser_beta=beta)), freq_ghz, [du]
@@ -432,9 +438,9 @@ def test_kaiser_beta_reaches_solvers(config):
         expected = differential_spectrum_solver(
             freq_ghz,
             du,
-            opd_samples_m(cfg.ifg),
-            cfg.noise.modulation_efficiency,
-            freq_step_ghz=cfg.instrument.freq_step_ghz,
+            opd_samples_m(cfg.instrument),
+            cfg.instrument.fts.modulation_efficiency,
+            freq_step_ghz=cfg.instrument.spectral.freq_step_ghz,
             apodization="kaiser",
             kaiser_beta=beta,
         )
@@ -448,13 +454,14 @@ def test_kaiser_beta_reaches_solvers(config):
 def test_sky_covariance_diagonal_is_the_variance(
     config, simulate, apodization, fknee_mhz
 ):
-    cfg = replace(
-        config,
-        ifg=replace(config.ifg, simulate=simulate, apodization=apodization),
-        noise=replace(config.noise, fknee_lf_mhz=fknee_mhz, fknee_hf_mhz=fknee_mhz),
+    cfg = config.updated(
+        ifg={"simulate": simulate, "apodization": apodization},
+        instrument={
+            "detectors": {"fknee_lf_mhz": fknee_mhz, "fknee_hf_mhz": fknee_mhz}
+        },
     )
-    freq_ghz = frequency_grid_ghz(cfg.instrument)
-    dus = detector_units(cfg.instrument)
+    freq_ghz = frequency_grid_ghz(cfg.instrument.spectral)
+    dus = detector_units(cfg.instrument.spectral)
     covariance = sky_estimate_noise_covariance(cfg, freq_ghz, dus)
     np.testing.assert_allclose(covariance, covariance.T, rtol=1e-12)
     np.testing.assert_allclose(
@@ -471,8 +478,8 @@ def test_sky_covariance_diagonal_is_the_variance(
 
 def test_apodization_correlates_neighbouring_bins(config):
     cfg = replace(config, ifg=replace(config.ifg, simulate=True))
-    freq_ghz = frequency_grid_ghz(cfg.instrument)
-    dus = detector_units(cfg.instrument)
+    freq_ghz = frequency_grid_ghz(cfg.instrument.spectral)
+    dus = detector_units(cfg.instrument.spectral)
     k = int(np.flatnonzero(freq_ghz == 1010.0)[0])
 
     def correlation(apodization):
@@ -485,8 +492,8 @@ def test_apodization_correlates_neighbouring_bins(config):
 
 
 def test_sky_covariance_is_divided_by_the_gains(config):
-    freq_ghz = frequency_grid_ghz(config.instrument)
-    dus = detector_units(config.instrument)
+    freq_ghz = frequency_grid_ghz(config.instrument.spectral)
+    dus = detector_units(config.instrument.spectral)
     cfg = replace(config, ifg=replace(config.ifg, simulate=True))
     gain = {
         du.name: np.linspace(1.0, 2.0, int(du.band_mask(freq_ghz).sum())) for du in dus
@@ -509,8 +516,8 @@ def test_fit_covariance_matches_monte_carlo(config):
         one_over_f_config(config, fknee_mhz=2000.0),
         ifg=replace(config.ifg, simulate=True, apodization="norton_beer_medium"),
     )
-    freq_ghz = frequency_grid_ghz(cfg.instrument)
-    lf = detector_units(cfg.instrument)[0]
+    freq_ghz = frequency_grid_ghz(cfg.instrument.spectral)
+    lf = detector_units(cfg.instrument.spectral)[0]
     solver = ifg_solvers(cfg, freq_ghz, [lf])[lf.name]
     expected = fit_noise_covariance(cfg, lf, solver)
     n_ifg = 40000
@@ -530,7 +537,7 @@ def test_fit_covariance_matches_monte_carlo(config):
 
 def test_sample_noise_independent_of_nthreads(config):
     cfg = replace(config, ifg=replace(config.ifg, simulate=True))
-    du = detector_units(cfg.instrument)[0]
+    du = detector_units(cfg.instrument.spectral)[0]
     recycling = np.zeros(1300, dtype=bool)
     serial = SampleNoise(cfg, du, 0, 3, recycling)[100:1300]
     threaded = replace(cfg, simulation=replace(cfg.simulation, nthreads=4))

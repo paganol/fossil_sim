@@ -1,7 +1,6 @@
 """External filter curves: PCHIP interpolation, configuration, use in the IFG domain."""
 
 import os
-from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -22,7 +21,7 @@ def write_curve(path, freq_ghz, values, header="# GHz transmission\n"):
 
 def cosine_edge_curves(tmp_path, config, width_ghz=30.0, step_ghz=0.1):
     """Filter files tabulating the cosine-edge transmission of the LF and HF DUs."""
-    lf, hf = detector_units(config.instrument)[:2]
+    lf, hf = detector_units(config.instrument.spectral)[:2]
     paths = {}
     for kind, du in (("lf", lf), ("hf", hf)):
         lo, hi = du.support_ghz(width_ghz)
@@ -34,14 +33,14 @@ def cosine_edge_curves(tmp_path, config, width_ghz=30.0, step_ghz=0.1):
 
 
 def with_filters(config, lf=None, hf=None, **ifg):
-    return replace(
-        config,
-        instrument=replace(
-            config.instrument,
-            filter_lf_path=None if lf is None else str(lf),
-            filter_hf_path=None if hf is None else str(hf),
-        ),
-        ifg=replace(config.ifg, **ifg),
+    return config.updated(
+        instrument={
+            "spectral": {
+                "filter_lf_path": None if lf is None else str(lf),
+                "filter_hf_path": None if hf is None else str(hf),
+            }
+        },
+        ifg=ifg,
     )
 
 
@@ -88,27 +87,27 @@ def test_config_paths_validation_and_provenance(config, tmp_path):
     paths = cosine_edge_curves(tmp_path, config)
     values = config.to_dict()
     values["ifg"]["simulate"] = True
-    values["instrument"]["filter_hf_path"] = "hf.txt"
+    values["instrument"]["spectral"]["filter_hf_path"] = "hf.txt"
     # relative to the directory of the config file
     cfg = config_from_dict(values, source_path=str(tmp_path / "run.toml"))
     assert filter_curve_path(cfg, "hf") == tmp_path / "hf.txt"
     assert filter_curve_path(cfg, "lf") is None
     assert "filter_hf_sha256" in cfg.provenance()
-    hf = detector_units(cfg.instrument)[1]
+    hf = detector_units(cfg.instrument.spectral)[1]
     transmission = du_transmission(cfg, hf)
     assert transmission.curve is not None and not transmission.is_top_hat
     # missing file, file outside the band, spectral domain
-    values["instrument"]["filter_hf_path"] = "missing.txt"
+    values["instrument"]["spectral"]["filter_hf_path"] = "missing.txt"
     with pytest.raises(ValueError, match="no file"):
         config_from_dict(values, source_path=str(tmp_path / "run.toml"))
-    values["instrument"]["filter_hf_path"] = str(paths["lf"])  # 15–215 GHz
-    values["instrument"]["filter_lf_path"] = str(
+    values["instrument"]["spectral"]["filter_hf_path"] = str(paths["lf"])  # 15–215 GHz
+    values["instrument"]["spectral"]["filter_lf_path"] = str(
         write_curve(tmp_path / "far.txt", [2500.0, 2600.0], [1.0, 1.0])
     )
     with pytest.raises(ValueError, match="does not transmit in the LF band"):
         config_from_dict(values)
-    values["instrument"]["filter_lf_path"] = str(paths["lf"])
-    values["instrument"]["filter_hf_path"] = str(paths["hf"])
+    values["instrument"]["spectral"]["filter_lf_path"] = str(paths["lf"])
+    values["instrument"]["spectral"]["filter_hf_path"] = str(paths["hf"])
     values["ifg"]["simulate"] = False
     with pytest.warns(UserWarning, match="filter curves act only in the IFG domain"):
         config_from_dict(values)
@@ -124,9 +123,8 @@ def test_tabulated_cosine_edges_reproduce_the_band_model(config, tmp_path):
         "generation_freq_step_ghz": 15.0,
         "generation_freq_max_ghz": 3825.0,
     }
-    banded = replace(
-        with_filters(config, **ifg),
-        instrument=replace(config.instrument, band_edge_width_ghz=30.0),
+    banded = with_filters(config, **ifg).updated(
+        instrument={"spectral": {"band_edge_width_ghz": 30.0}}
     )
     filtered = with_filters(config, paths["lf"], paths["hf"], **ifg)
     model_band, model_filter = SignalModel(banded, None), SignalModel(filtered, None)
@@ -158,7 +156,7 @@ def test_tabulated_cosine_edges_reproduce_the_band_model(config, tmp_path):
 
 def test_filter_replaces_the_band_in_the_simulated_spectra(config, tmp_path):
     """A filter that halves the HF transmission halves the recovered HF bins."""
-    hf = detector_units(config.instrument)[1]
+    hf = detector_units(config.instrument.spectral)[1]
     lo, hi = hf.support_ghz(30.0)
     nu = np.arange(lo - 1.0, hi + 1.05, 0.1)
     half = write_curve(tmp_path / "half.txt", nu, 0.5 * hf.transmission(nu, 30.0))

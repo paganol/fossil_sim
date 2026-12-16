@@ -44,7 +44,7 @@ def main(config_path: Path, output_dir: Path) -> None:
         ),
         (
             f"- Step per IFG: {360 / tl.ifgs_per_scan:.2f} deg, "
-            f"{config.instrument.beam_fwhm_deg / (360 / tl.ifgs_per_scan):.2f} samples per beam FWHM"
+            f"{config.instrument.optics.beam_fwhm_deg / (360 / tl.ifgs_per_scan):.2f} samples per beam FWHM"
         ),
         f"- Ring: {tl.scans_per_ring} Scans = {tl.scans_per_ring * tl.scan_duration_s / 3600:.2f} h",
         (
@@ -71,7 +71,7 @@ def main(config_path: Path, output_dir: Path) -> None:
             + ", ".join(f"{m} {n:,}" for m, n in result.mode_counts.items() if n),
             (
                 f"- Max Solar Aspect Angle: {result.max_saa_deg:.3f} deg "
-                f"(limit {config.scanning.max_saa_deg} deg)"
+                f"(limit {config.spacecraft.attitude.max_saa_deg} deg)"
             ),
         ]
         for nside in config.maps.nsides:
