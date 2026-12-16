@@ -21,9 +21,9 @@ with $A\Omega$ the étendue, $\alpha$ the detector absorptivity and
 $f_\mathrm{opt}$ the optical efficiency (no apodization). The étendue is the
 telescope one, the pupil area times the solid angle of the beam,
 $A\Omega = \pi (D/2)^2\, \Omega_b$ with $D$ =
-`instrument.aperture_diameter_m` ({func}`fossil_sim.instrument.etendue_m2_sr`)
+`instrument.optics.aperture_diameter_m` ({func}`fossil_sim.instrument.etendue_m2_sr`)
 and $\Omega_b = 2\pi\sigma^2$ for the Gaussian, $2\pi(1 - \cos\alpha)$ for the
-top-hat of half-width $\alpha$ (`instrument.beam_shape`,
+top-hat of half-width $\alpha$ (`instrument.optics.beam_shape`,
 {func}`fossil_sim.beam.beam_solid_angle_sr`): 2.71 cm² sr for $D$ = 0.40 m
 (projected M1) and the 3° top-hat of the baseline, 1.11 cm² sr for a 1.6°
 Gaussian. At equal
@@ -36,7 +36,7 @@ the feedhorns sees beyond the beam (spillover, not modelled). A Monte Carlo test
 modulus of the complex Fourier coefficient, which for a cosine of amplitude
 $a$ is $a/2$.
 
-$m$ (`modulation_efficiency`) is a provisional parameter, to be removed once
+$m$ (`instrument.fts.modulation_efficiency`) is a provisional parameter, to be removed once
 the convention is fixed with the instrument team: the amplitude of the
 modulated difference in the DU power. It is 1 when one DU sees the full
 difference (the convention used so far), $1/4$ for a single-polarization
@@ -116,8 +116,8 @@ $$
 
 with $w$ the DU transmission, $I_\mathrm{sky}$ the Isotropic backgrounds (no
 Galactic or zodiacal emission), $I_\mathrm{BBIR}$ the BBIR at the mean set
-point and the optical elements as grey bodies (`optics_emissivity`,
-`optics_temperature_k`) whose emission reaches the detectors unattenuated.
+point and the optical elements as grey bodies (`instrument.optics.emissivity`,
+`temperature_k`) whose emission reaches the detectors unattenuated.
 Shot and wave noise give
 
 $$

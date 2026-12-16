@@ -1,5 +1,3 @@
-from dataclasses import replace
-
 import numpy as np
 import pytest
 
@@ -19,15 +17,17 @@ def test_ifg_table(config, orbit):
 def test_ifg_table_preserves_large_local_indices(
     config, orbit, rings_per_cycle, ifgs_per_scan
 ):
-    cfg = replace(
-        config,
-        timeline=replace(
-            config.timeline,
-            rings_per_cycle=rings_per_cycle,
-            scans_per_ring=1,
-            ifgs_per_scan=ifgs_per_scan,
-            recycling_scans=0,
-        ),
+    cfg = config.updated(
+        spacecraft={
+            "attitude": {
+                "spin_period_s": ifgs_per_scan * config.timeline.ifg_duration_s
+            }
+        },
+        schedule={
+            "rings_per_cycle": rings_per_cycle,
+            "scans_per_ring": 1,
+            "recycling_scans": 0,
+        },
     )
     timeline = cycle_timeline(cfg, 0)
     table = build_ifg_table(cfg, orbit, 0)
@@ -63,7 +63,7 @@ def test_sky_coverage(config):
     for mode_row in (1, 2):  # B01, B10 separately: half Rings, every Ring in both
         assert np.mean(maps.hits[64][mode_row] > 0) > 0.99
     # SAA within the stepping offset of the Precession amplitude
-    amplitude_deg = config.scanning.precession_amplitude_deg
+    amplitude_deg = config.spacecraft.attitude.precession_amplitude_deg
     assert amplitude_deg < result.max_saa_deg < amplitude_deg + 0.36
 
 
@@ -75,15 +75,17 @@ def test_spectral_maps_recover_kinematic_dipole(config, tmp_path):
     from fossil_sim.spectra import blackbody_mjy_sr
 
     # great circles in the ecliptic: two cycles of 85 deg circles bias the fit
-    cfg = replace(
-        config,
-        scanning=replace(
-            config.scanning, spin_boresight_angle_deg=90.0, precession_amplitude_deg=0.0
-        ),
-        output=replace(config.output, save_tod=True),
-        static_sky=replace(config.static_sky, models=()),
-        zodi=replace(config.zodi, enabled=False),
-        noise=replace(config.noise, enabled=False),
+    cfg = config.updated(
+        spacecraft={
+            "attitude": {
+                "spin_boresight_angle_deg": 90.0,
+                "precession_amplitude_deg": 0.0,
+            }
+        },
+        output={"save_tod": True},
+        static_sky={"models": ()},
+        zodi={"enabled": False},
+        instrument={"detectors": {"noise": False}},
     )
     result = run_simulation(cfg, num_of_cycles=2, output_dir=tmp_path)
     maps = result.spectral_maps
@@ -104,7 +106,7 @@ def test_spectral_maps_recover_kinematic_dipole(config, tmp_path):
     delta_t[seen] = (sky_map[i, seen] - rest) / dbdt
     _, dipole_k = hp.fit_dipole(delta_t)
     orbit_vel = L2Orbit(
-        config.orbit, config.simulation.mission_start_time, 2 * 87 * 1440.0
+        config.spacecraft.orbit, config.simulation.mission_start_time, 2 * 87 * 1440.0
     )
     v_km_s = (
         solar_velocity_km_s(config.sky) + orbit_vel.position_velocity(87 * 1440.0)[1][0]

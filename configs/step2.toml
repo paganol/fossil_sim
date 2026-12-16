@@ -3,6 +3,10 @@
 # Coulon, Aghanim & Maffei 2026 (arXiv:2609.17829, Sect. 4 and Table 2).
 # Same values as baseline.toml, which now follows it; every value carries its
 # source; "TBD — placeholder" means not yet fixed.
+#
+# Layout: what the mission does ([schedule], [spacecraft.*]), what the instrument
+# is ([instrument.*]), what the sky is ([sky], [static_sky], [zodi]), and how we
+# simulate and analyse ([ifg], [calibration], [maps], [output]).
 
 [simulation]
 master_seed = 20260101                    # arbitrary
@@ -13,28 +17,35 @@ duration_days = 1461.0                    # 4 yr mission, arXiv:2609.17618 §6
                                           # (performance only); omitted: OMP_NUM_THREADS, or 1
                                           # when unset; several MPI ranks per node: cores / ranks
 
-[timeline]
-# The Cooler-cycle duration is derived:
-# (scans_per_ring * rings_per_cycle + recycling_scans) * ifgs_per_scan * ifg_duration_s
-ifg_duration_s = 2.0                      # Step2 §5.4.2 ("one IFG every ~2 s")
-ifgs_per_scan = 720                       # Step2 §5.4.2 (1440 s per scan); NOTE: implies
-                                          # spin period 24 min = 2.5 rph, text says "about 2 rph"
+# ── Observation plan ─────────────────────────────────────────────────────────
+
+[schedule]
+# Structure IFG → Scan (one spin turn) → Ring (fixed Spin axis) → Cooler cycle.
+# The IFG duration is [instrument.fts] ifg_duration_s, the Scan duration
+# [spacecraft.attitude] spin_period_s; the Cooler-cycle duration is derived:
+# (scans_per_ring * rings_per_cycle + recycling_scans) * spin_period_s
 scans_per_ring = 23                       # Step2 §5.4.2 (~9.2 h per ring)
 rings_per_cycle = 3                       # Step2 §5.4.2 (~28 h per 35 h cycle)
 recycling_scans = 18                      # TBD — 7.2 h ≈ "~7 h" R window, rounded to whole Scans
                                           # so every Ring starts at spin phase 0
+recycling_data = "flagged"                # "flagged" | "off"
+recycling_mode = "B00"                    # TBD — placeholder
+recycling_noise_factor = 3.0              # TBD — placeholder: noise × 3 in the Recycling window
+# Modes (CONTEXT.md): Bxy, x = BSM1, y = BSM2, 1 = sky, 0 = BBIR
+mode_switch_interval_s = 16560.0          # TBD — length of each Mode block, observing time only
+                                          # (clock stopped in Recycling); multiple of
+                                          # ifg_duration_s. 1440 = every Scan, 33120 / n = Ring
+                                          # in n parts. 16560 = half Ring: switch at spin phase π
+                                          # (south ecliptic pole), every Ring seen in both Modes
+mode_pattern = ["B10", "B01", "B01", "B10"]  # TBD — Mode of successive blocks, repeated; with
+                                          # half Rings: no switch between Rings (3 per cycle)
+mode_switch_dead_time_s = 300.0           # TBD — placeholder: data discarded after each switch
+                                          # within an observing period (0 = instantaneous);
+                                          # rounded up to whole IFGs
 
-[scanning]
-spin_boresight_angle_deg = 85.0           # mission team (2026-12), as Planck; TBD — ESA/ESOC
-ring_stepping = "equal_per_cycle"         # see CONTEXT.md "Ring stepping"; alternatives:
-                                          # "anchor_ring_start", "fixed"
-fixed_ring_step_deg = 0.5                 # Step2 §5.4.2; used only by ring_stepping = "fixed"
-precession_amplitude_deg = 7.5            # mission team (2026-12), as Planck; TBD — ESA/ESOC
-precession_period_days = 182.625          # Planck: 6 months (Planck 2013 results. I)
-precession_phase_deg = 0.0                # TBD
-max_saa_deg = 10.0                        # Step2 §5.4.2 (max Solar Aspect Angle ~10 deg)
+# ── Spacecraft ───────────────────────────────────────────────────────────────
 
-[orbit]
+[spacecraft.orbit]
 # L2 approximated as Earth position/velocity scaled along the Sun-Earth line,
 # plus a Lissajous orbit around it (docs: Orbit). A preset fills every key below
 # that is left out; keys set here override it. Presets (fossil_sim.config.ORBIT_PRESETS):
@@ -53,30 +64,37 @@ preset = "narrow_lissajous"               # mission team (2026-12), TBD — ESA/
 # lissajous_phase_xy_deg = 0.0
 # lissajous_phase_z_deg = 45.0
 
-[operations]
-mode_switch_interval_s = 16560.0          # TBD — length of each Mode block, observing time only
-                                          # (clock stopped in Recycling); multiple of
-                                          # ifg_duration_s. 1440 = every Scan, 33120 / n = Ring
-                                          # in n parts. 16560 = half Ring: switch at spin phase π
-                                          # (south ecliptic pole), every Ring seen in both Modes
-mode_pattern = ["B10", "B01", "B01", "B10"]  # TBD — Mode of successive blocks, repeated; with
-                                          # half Rings: no switch between Rings (3 per cycle)
-mode_switch_dead_time_s = 300.0           # TBD — placeholder: data discarded after each switch
-                                          # within an observing period (0 = instantaneous);
-                                          # rounded up to whole IFGs
-recycling_data = "flagged"                # "flagged" | "off"
-recycling_mode = "B00"                    # TBD — placeholder
+[spacecraft.attitude]
+spin_period_s = 1440.0                    # Step2 §5.4.2 (1440 s per scan = 720 IFGs); NOTE:
+                                          # 2.5 rph, text says "about 2 rph"; a multiple of
+                                          # [instrument.fts] ifg_duration_s
+spin_boresight_angle_deg = 85.0           # mission team (2026-12), as Planck; TBD — ESA/ESOC
+ring_stepping = "equal_per_cycle"         # see CONTEXT.md "Ring stepping"; alternatives:
+                                          # "anchor_ring_start", "fixed"
+fixed_ring_step_deg = 0.5                 # Step2 §5.4.2; used only by ring_stepping = "fixed"
+precession_amplitude_deg = 7.5            # mission team (2026-12), as Planck; TBD — ESA/ESOC
+precession_period_days = 182.625          # Planck: 6 months (Planck 2013 results. I)
+precession_phase_deg = 0.0                # TBD
+max_saa_deg = 10.0                        # Step2 §5.4.2 (max Solar Aspect Angle ~10 deg)
 
-[bbir]
-setpoints_k = [2.725]                     # TBD — placeholder within 2.5–2.9 K (Step2);
-                                          # setpoint of cycle i = setpoints_k[i % len]
-port_offsets_k = [0.0, 0.0]               # TBD — BBIR seen by Port 1/2, equal in v0.1
-hf_cavity_k = 0.0                         # TBD — 0 = HF cavity off
+# ── Instrument ───────────────────────────────────────────────────────────────
 
-[maps]
-nsides = [64, 128]
+[instrument.fts]
+# Moving mirror of the FTS. Ideal modulation cos(2π ν x / c), x the optical path
+# difference (OPD): spectral resolution c / (2 x_max); Nyquist sampling of ν_max
+# needs an OPD step <= c / (2 ν_max) (checked with ifg.simulate).
+ifg_duration_s = 2.0                      # Step2 §5.4.2 ("one IFG every ~2 s")
+samples_per_ifg = 512                     # TBD — placeholder: symmetric scan −x_max..+x_max,
+                                          # step 39.1 µm < c / (2 × 2000 GHz) = 75 µm
+opd_per_mirror_position = 2.0             # TBD — OPD / mirror displacement; 2 from the Step2
+                                          # formula cos(4π ν δ / c); 4 if both rooftops move (PIXIE-like)
+modulation_efficiency = 0.5               # Coulon Eq. 11–12: Martin-Puplett, DU absorbing
+                                          # both polarisations, P = ½[(I1 + I2) ± (I1 − I2) cos]
+# max_opd_m = 0.0099930819                # omitted: c / (2 × freq_step_ghz) = 9.993 mm, the
+                                          # resolution equal to the bin width; set it for a
+                                          # longer OPD
 
-[instrument]
+[instrument.spectral]
 freq_min_ghz = 50.0                       # arXiv:2609.17618 §3 (50–2000 GHz): 130 bins; was
 freq_max_ghz = 2000.0                     # 15 GHz resolution; final grid with the FTS team
 freq_step_ghz = 15.0
@@ -85,6 +103,19 @@ band_min_ghz = 50.0                       # arXiv:2609.17618 §3, Step2 Table 4.
 band_max_ghz = 2000.0                     # M8 proposal §2.1
 dichroic_split_ghz = 300.0                # arXiv:2609.17618 §4.3, Step2 Table 4.1;
                                           # Step2 had 300 GHz
+band_edge_width_ghz = 0.0                 # TBD — top-hat bands; > 0: cosine edges this wide
+                                          # (GHz) at band_min, dichroic_split and band_max
+                                          # (e.g. 30, placeholder until the filter
+                                          # specifications; < 2 band_min); IFG domain only
+                                          # (docs: Interferogram)
+# External filter curves of the LF and HF DUs (shared by L and R), replacing their band
+# model: two-column text files, frequency in GHz and transmission in [0, 1], interpolated
+# by PCHIP (0 outside the table); relative to this file; IFG domain only, plus the photon
+# NEP (docs: Interferogram). Example:
+# filter_lf_path = "filters/lf.txt"
+# filter_hf_path = "filters/hf.txt"
+
+[instrument.optics]
 beam_fwhm_deg = 3.0                       # instrument team, top-hat full width (revised
                                           # from 1.7°; Step2 and arXiv:2609.17618 §4: 1.6°
                                           # equivalent Gaussian)
@@ -97,17 +128,57 @@ aperture_diameter_m = 0.40                # projected M1 aperture (instrument te
                                           # Gaussian: π(D/2)² 2πσ² = 1.11 cm² sr), the
                                           # telescope étendue: the feedhorns accept nλ² ≈ 3 cm² sr
                                           # (arXiv:2609.17618 §4.3), the excess is spillover
-band_edge_width_ghz = 0.0                 # TBD — top-hat bands; > 0: cosine edges this wide
-                                          # (GHz) at band_min, dichroic_split and band_max
-                                          # (e.g. 30, placeholder until the filter
-                                          # specifications; < 2 band_min); IFG domain only
-                                          # (docs: Interferogram)
-# External filter curves of the LF and HF DUs (shared by L and R), replacing their band
-# model: two-column text files, frequency in GHz and transmission in [0, 1], interpolated
-# by PCHIP (0 outside the table); relative to this file; IFG domain only, plus the photon
-# NEP (docs: Interferogram). Example:
-# filter_lf_path = "filters/lf.txt"
-# filter_hf_path = "filters/hf.txt"
+efficiency = 1.0                          # TBD — optical efficiency f_opt; Coulon Table 2
+                                          # explores T_k in [0.8, 0.999]
+emissivity = [0.01]                       # Coulon Table 2 reference (1 %, 4.5 K): one grey
+temperature_k = [4.5]                     # body; the real optics has ~20 elements (TBD)
+
+[instrument.detectors]
+# Photon noise of each DU from its optical loading (Coulon et al. 2026, Eq. 15–16):
+# AΩ the telescope étendue ([instrument.optics] aperture and beam),
+# P_ν = m α AΩ w(ν) [f_opt (I_sky + I_BBIR) + Σ ε_k B_ν(T_k)],
+# NEP² = ∫ [2 h ν P_ν + 2 P_ν² c² / (ν² AΩ)] dν over the DU band; then, as in
+# baseline.toml, δS_ν = NEP / (√t_IFG · AΩ · Δν · α · f_opt · m) per IFG and DU.
+# With these values the mission sensitivity per 15 GHz channel (L and R combined,
+# 2.8 yr) is 1.20 Jy/sr (LF) and 0.99 Jy/sr (HF); Coulon et al. Eq. 18 give 1.14 and
+# 0.91 Jy/sr with the feedhorn étendue, AΩ = 3 cm² sr (test_noise.py).
+# m: [instrument.fts] modulation_efficiency; f_opt, ε_k, T_k: [instrument.optics].
+noise = true                              # false: noiseless data
+absorptivity = 0.5                        # Coulon Table 2 (detector efficiency η)
+nep_model = "photon"
+nep_lf_w_sqrt_hz = 4.6e-16                # unused with nep_model = "photon" (Step2 Table 4.1)
+nep_hf_w_sqrt_hz = 3.8e-16                # unused with nep_model = "photon" (Step2 Table 4.1)
+# 1/f detector noise on the IFG samples (ifg.simulate only; docs: Noise),
+# PSD σ² [(f² + f_knee²) / (f² + f_min²)]^(α/2) with σ the white level above;
+# a bin at ν sits at the electrical frequency ν v_OPD / c (1 Hz at 30 GHz here)
+fknee_lf_mhz = 0.0                        # TBD — 0: white noise
+fknee_hf_mhz = 0.0                        # TBD — 0: white noise
+one_over_f_alpha = 1.0                    # TBD
+one_over_f_fmin_hz = 1e-5                 # TBD — placeholder (as litebird_sim)
+
+[instrument.bbir]
+setpoints_k = [2.725]                     # TBD — placeholder within 2.5–2.9 K (Step2);
+                                          # setpoint of cycle i = setpoints_k[i % len]
+port_offsets_k = [0.0, 0.0]               # TBD — BBIR seen by Port 1/2, equal in v0.1
+hf_cavity_k = 0.0                         # TBD — 0 = HF cavity off
+
+[instrument.response]
+# True response of each DU, d = g (s (I1 − I2) + o) + n (docs: Instrument and
+# signal); DU order LF-L, HF-L, LF-R, HF-R. Defaults: ideal instrument.
+gain = [1.0, 1.0, 1.0, 1.0]               # TBD — gain relative to the nominal response
+gain_rms = 0.0                            # TBD — rms of the per-bin fluctuation of g,
+                                          # g = gain × (1 + gain_rms × N(0, 1)), fixed per seed
+offset_emissivity = [0.0, 0.0, 0.0, 0.0]  # TBD — signed emissivity imbalance ε between the
+                                          # arms: offset o = ε B_ν(instrument_temperature_k)
+instrument_temperature_k = 2.725          # TBD — placeholder instrument temperature
+# Gain drift g → g (1 + γ(t)), one γ per IFG and DU, independent DUs (docs:
+# Instrument and signal), PSD σ² [(f² + f_knee²) / (f² + f_min²)]^(α/2) at 1 / t_IFG
+gain_drift_sigma = 0.0                    # TBD — white rms of γ per IFG; 0: no drift
+gain_drift_fknee_mhz = 0.0                # TBD — 0: white
+gain_drift_alpha = 1.0                    # TBD
+gain_drift_fmin_hz = 1e-5                 # TBD — placeholder (as litebird_sim)
+
+# ── Sky ──────────────────────────────────────────────────────────────────────
 
 [sky]
 # Isotropic backgrounds (CONTEXT.md), evaluated per IFG with the exact Boost
@@ -148,7 +219,7 @@ rank_epsilon = 1e-9                       # sampling "alm": low-rank factorizati
                                           # per frequency and IFGs on the full spectra (slower)
 
 [zodi]
-# Zodiacal light (zodipy), seen from the spacecraft position of [orbit].
+# Zodiacal light (zodipy), seen from the spacecraft position of [spacecraft.orbit].
 # Evaluated on the 720 directions of each Ring at its start and end, linearly
 # interpolated in time (the Scans of a Ring retrace the same circle).
 enabled = true
@@ -157,67 +228,10 @@ model = "planck18"                        # Planck Collaboration 2018 (calibrate
 extrapolate = true                        # needed outside 100–857 GHz (~20 % uncertainty above)
 gauss_quad_degree = 50                    # zodipy default (points per line of sight)
 
-[noise]
-# Photon noise of each DU from its optical loading (Coulon et al. 2026, Eq. 15–16):
-# AΩ the telescope étendue ([instrument] aperture and beam),
-# P_ν = m α AΩ w(ν) [f_opt (I_sky + I_BBIR) + Σ ε_k B_ν(T_k)],
-# NEP² = ∫ [2 h ν P_ν + 2 P_ν² c² / (ν² AΩ)] dν over the DU band; then, as in
-# baseline.toml, δS_ν = NEP / (√t_IFG · AΩ · Δν · α · f_opt · m) per IFG and DU.
-# With these values the mission sensitivity per 15 GHz channel (L and R combined,
-# 2.8 yr) is 1.20 Jy/sr (LF) and 0.99 Jy/sr (HF); Coulon et al. Eq. 18 give 1.14 and
-# 0.91 Jy/sr with the feedhorn étendue, AΩ = 3 cm² sr (test_noise.py).
-enabled = true
-nep_model = "photon"
-nep_lf_w_sqrt_hz = 4.6e-16                # unused with nep_model = "photon" (Step2 Table 4.1)
-nep_hf_w_sqrt_hz = 3.8e-16                # unused with nep_model = "photon" (Step2 Table 4.1)
-absorptivity = 0.5                        # Coulon Table 2 (detector efficiency η)
-optical_efficiency = 1.0                  # TBD — Coulon Table 2 explores T_k in [0.8, 0.999]
-modulation_efficiency = 0.5               # Coulon Eq. 11–12: Martin-Puplett, DU absorbing
-                                          # both polarisations, P = ½[(I1 + I2) ± (I1 − I2) cos]
-optics_emissivity = [0.01]                # Coulon Table 2 reference (1 %, 4.5 K): one grey
-optics_temperature_k = [4.5]              # body; the real optics has ~20 elements (TBD)
-recycling_noise_factor = 3.0              # TBD — placeholder: noise × 3 in the Recycling window
-# 1/f detector noise on the IFG samples (ifg.simulate only; docs: Noise),
-# PSD σ² [(f² + f_knee²) / (f² + f_min²)]^(α/2) with σ the white level above;
-# a bin at ν sits at the electrical frequency ν v_OPD / c (1 Hz at 30 GHz here)
-fknee_lf_mhz = 0.0                        # TBD — 0: white noise
-fknee_hf_mhz = 0.0                        # TBD — 0: white noise
-one_over_f_alpha = 1.0                    # TBD
-one_over_f_fmin_hz = 1e-5                 # TBD — placeholder (as litebird_sim)
-
-[response]
-# True response of each DU, d = g (s (I1 − I2) + o) + n (docs: Instrument and
-# signal); DU order LF-L, HF-L, LF-R, HF-R. Defaults: ideal instrument.
-gain = [1.0, 1.0, 1.0, 1.0]               # TBD — gain relative to the nominal response
-gain_rms = 0.0                            # TBD — rms of the per-bin fluctuation of g,
-                                          # g = gain × (1 + gain_rms × N(0, 1)), fixed per seed
-offset_emissivity = [0.0, 0.0, 0.0, 0.0]  # TBD — signed emissivity imbalance ε between the
-                                          # arms: offset o = ε B_ν(instrument_temperature_k)
-instrument_temperature_k = 2.725          # TBD — placeholder instrument temperature
-# Gain drift g → g (1 + γ(t)), one γ per IFG and DU, independent DUs (docs:
-# Instrument and signal), PSD σ² [(f² + f_knee²) / (f² + f_min²)]^(α/2) at 1 / t_IFG
-gain_drift_sigma = 0.0                    # TBD — white rms of γ per IFG; 0: no drift
-gain_drift_fknee_mhz = 0.0                # TBD — 0: white
-gain_drift_alpha = 1.0                    # TBD
-gain_drift_fmin_hz = 1e-5                 # TBD — placeholder (as litebird_sim)
-
-[calibration]
-solution = "nominal"                      # calibration used for the sky estimate:
-                                          # "nominal" (g = 1, o = 0) | "true" (oracle)
-
-[output]
-save_tod = false                          # one HDF5 file per Cooler cycle when true
+# ── Simulation and analysis choices ──────────────────────────────────────────
 
 [ifg]
-# Ideal-FTS interferogram, modulation cos(2π ν x / c)
-# with x the optical path difference (OPD): spectral resolution c / (2 x_max),
-# Nyquist sampling of ν_max needs an OPD step <= c / (2 ν_max) (checked with simulate).
-max_opd_m = 0.009993081933333333        # TBD — placeholder: c / (2 × 15 GHz) = 9.993 mm, so the
-                                          # resolution c / (2 x_max) is freq_step_ghz exactly
-samples_per_ifg = 512                     # TBD — placeholder: symmetric scan −x_max..+x_max,
-                                          # step 39.1 µm < c / (2 × 2000 GHz) = 75 µm
-opd_per_mirror_position = 2.0             # TBD — OPD / mirror displacement; 2 from the Step2
-                                          # formula cos(4π ν δ / c); 4 if both rooftops move (PIXIE-like)
+# Measurement model and spectrum estimator (the FTS hardware is [instrument.fts]).
 simulate = false                          # false: spectral domain (sky + Gaussian noise per bin);
                                           # true: IFG samples + white noise, spectrum by least
                                           # squares (docs: Interferogram)
@@ -235,3 +249,13 @@ sky_variation = true                      # with simulate: Static sky follows th
 # point beyond each band end); "midpoint" sums the grid points (error ∝ step at top-hat
 # edges, step dividing the bins; the earlier behaviour; docs: Interferogram)
 # generation_quadrature = "midpoint"
+
+[calibration]
+solution = "nominal"                      # calibration used for the sky estimate:
+                                          # "nominal" (g = 1, o = 0) | "true" (oracle)
+
+[maps]
+nsides = [64, 128]
+
+[output]
+save_tod = false                          # one HDF5 file per Cooler cycle when true

@@ -8,6 +8,33 @@ tagged releases.
 
 Changes on `main` that are not in a release yet.
 
+- New layout of the configuration file, grouping what the mission does, what
+  the instrument is, what the sky is and how we simulate; the former layout
+  is rejected with a message naming where each section went. Same values,
+  same results (new configuration hash).
+  - `[timeline]` and `[operations]` merge into `[schedule]` (Rings, Recycling,
+    Modes); `noise.recycling_noise_factor` moves there too.
+  - `[orbit]` and `[scanning]` become `[spacecraft.orbit]` and
+    `[spacecraft.attitude]`. The spin period is now set there,
+    `spin_period_s` (1440 s), and `ifgs_per_scan` derived from it.
+  - `[instrument]` splits into `[instrument.fts]` (`ifg_duration_s`,
+    `samples_per_ifg`, `opd_per_mirror_position`, `max_opd_m` from `[ifg]`,
+    `modulation_efficiency` from `[noise]`), `[instrument.spectral]` (grid,
+    bands, filters), `[instrument.optics]` (beam, aperture, and
+    `optical_efficiency`, `optics_emissivity`, `optics_temperature_k` of
+    `[noise]` as `efficiency`, `emissivity`, `temperature_k`) and
+    `[instrument.detectors]` (the rest of `[noise]`, `enabled` renamed
+    `noise`); `[bbir]` and `[response]` become `[instrument.bbir]` and
+    `[instrument.response]`.
+  - `instrument.fts.max_opd_m` is optional: by default c / (2 ×
+    `freq_step_ghz`), the resolution equal to the bin width.
+  - `[ifg]` keeps the measurement model and the estimator only.
+  - In code, `config.timeline` is derived from the sections above,
+    `config.updated(...)` changes nested values, and the helpers take the
+    sub-section they need: `frequency_grid_ghz` and `detector_units` take
+    `instrument.spectral`, `etendue_m2_sr` `instrument.optics`,
+    `opd_samples_m` and `mirror_positions_m` `instrument`.
+
 - `baseline.toml` takes the values of `step2.toml`, the published concept,
   with the new orbit and scanning law: 4-year mission (1461 d), grid and band
   from 50 GHz (130 bins, from 132) and the dichroic split at 300 GHz (from

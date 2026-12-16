@@ -14,7 +14,9 @@ DURATION_S = 400 * 86400.0
 
 @pytest.fixture(scope="module")
 def orbit():
-    return L2Orbit(CONFIG.orbit, CONFIG.simulation.mission_start_time, DURATION_S)
+    return L2Orbit(
+        CONFIG.spacecraft.orbit, CONFIG.simulation.mission_start_time, DURATION_S
+    )
 
 
 def test_icrs_to_ecliptic_matches_healpy():
@@ -41,7 +43,7 @@ def test_velocity_is_derivative_of_position(preset):
 
 def test_l2_distance_and_speed(orbit):
     no_lissajous = replace(
-        CONFIG.orbit,
+        CONFIG.spacecraft.orbit,
         lissajous_amplitude_x_km=0.0,
         lissajous_amplitude_y_km=0.0,
         lissajous_amplitude_z_km=0.0,
@@ -56,7 +58,7 @@ def test_l2_distance_and_speed(orbit):
     # The Lissajous term stays within its amplitudes
     full_pos_km, _ = orbit.position_velocity(time_s)
     offset_km = np.linalg.norm(full_pos_km - pos_km, axis=1)
-    o = CONFIG.orbit
+    o = CONFIG.spacecraft.orbit
     amplitudes_km = [
         o.lissajous_amplitude_x_km,
         o.lissajous_amplitude_y_km,
@@ -105,13 +107,14 @@ def test_narrow_preset_eclipse_clearance():
 
 def test_preset_and_overrides():
     base = CONFIG.to_dict()
-    base["orbit"] = {"preset": "narrow_lissajous", "lissajous_amplitude_y_km": 2e5}
-    orbit = config_from_dict(base).orbit
+    sc = base["spacecraft"]
+    sc["orbit"] = {"preset": "narrow_lissajous", "lissajous_amplitude_y_km": 2e5}
+    orbit = config_from_dict(base).spacecraft.orbit
     assert orbit.lissajous_amplitude_y_km == 2e5
     assert orbit.lissajous_period_xy_days == 147.0
-    base["orbit"] = {"preset": "no_such_orbit"}
+    sc["orbit"] = {"preset": "no_such_orbit"}
     with pytest.raises(ValueError, match="orbit.preset"):
         config_from_dict(base)
-    base["orbit"] = {"preset": "wmap_lissajous", "lissajous_radius1_km": 1.0}
-    with pytest.raises(ValueError, match="replaced"):
+    sc["orbit"] = {"preset": "wmap_lissajous", "lissajous_radius1_km": 1.0}
+    with pytest.raises(ValueError, match="Unknown keys"):
         config_from_dict(base)

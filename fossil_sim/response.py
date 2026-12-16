@@ -68,8 +68,8 @@ def nominal_response(freq_ghz: np.ndarray, dus: list[DetectorUnit]) -> DURespons
 def true_response(
     config: Config, freq_ghz: np.ndarray, dus: list[DetectorUnit]
 ) -> DUResponse:
-    """Simulated response of each DU from ``[response]``."""
-    rc = config.response
+    """Simulated response of each DU from ``[instrument.response]``."""
+    rc = config.instrument.response
     gain, offset = {}, {}
     for i, du in enumerate(dus):
         band_ghz = freq_ghz[du.band_mask(freq_ghz)]
@@ -107,7 +107,7 @@ def generation_response(
     is constant within a bin; the offset, ε B_ν(T_inst), is that of the bin
     scaled by B_ν(T_inst) / B_bin(T_inst), exact at every frequency.
     """
-    rc = config.response
+    rc = config.instrument.response
     gain, offset = {}, {}
     for i, du in enumerate(dus):
         bins_ghz = freq_ghz[du.band_mask(freq_ghz)]
@@ -147,7 +147,7 @@ def gain_drift(
     One stream per cycle and DU, keyed by (seed, component, cycle, DU)
     (ADR 0001), from the filter at rest. None without drift.
     """
-    rc = config.response
+    rc = config.instrument.response
     if rc.gain_drift_sigma == 0:
         return None
     seed = np.random.SeedSequence(

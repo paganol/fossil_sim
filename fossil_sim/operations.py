@@ -99,7 +99,7 @@ def cycle_timeline(config: Config, cycle_id: int) -> CycleTimeline:
 
 def mode_switch_dead_ifgs(config: Config) -> int:
     """IFGs discarded after a Mode switch: the dead time rounded up to whole IFGs."""
-    tl, ops = config.timeline, config.operations
+    tl, ops = config.timeline, config.schedule
     return int(np.ceil(ops.mode_switch_dead_time_s / tl.ifg_duration_s - 1e-9))
 
 
@@ -110,7 +110,7 @@ def _mode_blocks(config: Config, timeline: CycleTimeline):
     clock stops during Recycling windows, so a block may resume after one.
     """
     tl = config.timeline
-    block_ifgs = round(config.operations.mode_switch_interval_s / tl.ifg_duration_s)
+    block_ifgs = round(config.schedule.mode_switch_interval_s / tl.ifg_duration_s)
     local_ifg = timeline.ifg_index - timeline.cycle_id * tl.ifgs_per_cycle
     observing_ifg = timeline.cycle_id * tl.observing_ifgs_per_cycle + local_ifg
     block, offset = np.divmod(observing_ifg, block_ifgs)
@@ -118,7 +118,7 @@ def _mode_blocks(config: Config, timeline: CycleTimeline):
 
 
 def _mode_pattern(config: Config) -> np.ndarray:
-    return np.array([MODE_CODES[m] for m in config.operations.mode_pattern], np.int8)
+    return np.array([MODE_CODES[m] for m in config.schedule.mode_pattern], np.int8)
 
 
 def ifg_modes(config: Config, timeline: CycleTimeline) -> np.ndarray:
@@ -132,7 +132,7 @@ def ifg_modes(config: Config, timeline: CycleTimeline) -> np.ndarray:
     pattern = _mode_pattern(config)
     return np.where(
         timeline.in_recycling,
-        MODE_CODES[config.operations.recycling_mode],
+        MODE_CODES[config.schedule.recycling_mode],
         pattern[block % pattern.size],
     ).astype(np.int8)
 
@@ -151,7 +151,7 @@ def bbir_temperatures_k(
     port_temperature_k : ndarray, shape (n_ifg, 2)
     hf_cavity_temperature_k : ndarray, shape (n_ifg,)
     """
-    bbir = config.bbir
+    bbir = config.instrument.bbir
     setpoints_k = np.asarray(bbir.setpoints_k)
     cycle = timeline.cycle_id + timeline.in_recycling.astype(np.int64)
     main_k = setpoints_k[cycle % len(setpoints_k)]

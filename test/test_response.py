@@ -26,19 +26,19 @@ EMISSIVITY = (1e-3, -2e-3, -1e-3, 5e-4)
 
 
 def response_config(config, solution="nominal", gain_rms=0.01, simulate=False):
-    return replace(
-        config,
-        static_sky=replace(config.static_sky, models=()),
-        zodi=replace(config.zodi, enabled=False),
-        noise=replace(config.noise, enabled=False),
-        ifg=replace(config.ifg, simulate=simulate, sky_variation=False),
-        response=replace(
-            config.response,
-            gain=GAIN,
-            gain_rms=gain_rms,
-            offset_emissivity=EMISSIVITY,
-        ),
-        calibration=replace(config.calibration, solution=solution),
+    return config.updated(
+        static_sky={"models": ()},
+        zodi={"enabled": False},
+        ifg={"simulate": simulate, "sky_variation": False},
+        instrument={
+            "detectors": {"noise": False},
+            "response": {
+                "gain": GAIN,
+                "gain_rms": gain_rms,
+                "offset_emissivity": EMISSIVITY,
+            },
+        },
+        calibration={"solution": solution},
     )
 
 
@@ -50,8 +50,8 @@ def table(config, orbit):
 
 
 def test_baseline_is_the_ideal_instrument(config):
-    freq_ghz = frequency_grid_ghz(config.instrument)
-    dus = detector_units(config.instrument)
+    freq_ghz = frequency_grid_ghz(config.instrument.spectral)
+    dus = detector_units(config.instrument.spectral)
     response = true_response(config, freq_ghz, dus)
     nominal = nominal_response(freq_ghz, dus)
     for du in dus:
@@ -62,8 +62,8 @@ def test_baseline_is_the_ideal_instrument(config):
 
 def test_true_response_gain_and_offset(config):
     cfg = response_config(config, gain_rms=0.05)
-    freq_ghz = frequency_grid_ghz(cfg.instrument)
-    dus = detector_units(cfg.instrument)
+    freq_ghz = frequency_grid_ghz(cfg.instrument.spectral)
+    dus = detector_units(cfg.instrument.spectral)
     response = true_response(cfg, freq_ghz, dus)
     again = true_response(cfg, freq_ghz, dus)
     other_seed = true_response(
@@ -91,8 +91,8 @@ def test_true_response_gain_and_offset(config):
 
 def test_apply_and_calibrate_are_inverse(config):
     cfg = response_config(config)
-    freq_ghz = frequency_grid_ghz(cfg.instrument)
-    dus = detector_units(cfg.instrument)
+    freq_ghz = frequency_grid_ghz(cfg.instrument.spectral)
+    dus = detector_units(cfg.instrument.spectral)
     response = true_response(cfg, freq_ghz, dus)
     rng = np.random.default_rng(0)
     x = {
@@ -111,8 +111,8 @@ def test_apply_and_calibrate_are_inverse(config):
 
 
 def test_calibration_solution_choice(config):
-    freq_ghz = frequency_grid_ghz(config.instrument)
-    dus = detector_units(config.instrument)
+    freq_ghz = frequency_grid_ghz(config.instrument.spectral)
+    dus = detector_units(config.instrument.spectral)
     cfg = response_config(config, "true")
     true = calibration_solution(cfg, freq_ghz, dus)
     expected = true_response(cfg, freq_ghz, dus)
@@ -162,9 +162,11 @@ def test_true_calibration_recovers_the_ideal_sky(config, orbit, table, simulate)
 def test_nominal_calibration_bias(config, orbit, table):
     """Unit gain, offset only: Ŝ − S = σ (o_L − o_R) / 2 per bin covered by L and R."""
     cfg = response_config(config, "nominal", gain_rms=0.0)
-    cfg = replace(cfg, response=replace(cfg.response, gain=(1.0, 1.0, 1.0, 1.0)))
+    cfg = cfg.updated(instrument={"response": {"gain": (1.0, 1.0, 1.0, 1.0)}})
     model = SignalModel(cfg, orbit)
-    ideal = SignalModel(replace(cfg, response=config.response), orbit)
+    ideal = SignalModel(
+        cfg.updated(instrument={"response": config.instrument.response}), orbit
+    )
     sky = model.compute(table)[1]
     sky_reference = ideal.compute(table)[1]
     port1_on_sky, port2_on_sky = mode_sky_ports(table["mode"])
@@ -181,8 +183,8 @@ def test_nominal_calibration_bias(config, orbit, table):
 
 
 def test_noise_variance_is_divided_by_the_calibration_gain(config):
-    freq_ghz = frequency_grid_ghz(config.instrument)
-    dus = detector_units(config.instrument)
+    freq_ghz = frequency_grid_ghz(config.instrument.spectral)
+    dus = detector_units(config.instrument.spectral)
     gain = {du.name: np.full(int(du.band_mask(freq_ghz).sum()), 2.0) for du in dus}
     nominal = sky_estimate_noise_variance(config, freq_ghz, dus)
     scaled = sky_estimate_noise_variance(config, freq_ghz, dus, gain=gain)
@@ -207,29 +209,27 @@ def test_noise_variance_is_divided_by_the_calibration_gain(config):
 )
 def test_invalid_response_is_rejected(config, key, value):
     with pytest.raises(ValueError):
-        replace(
-            config,
-            response=replace(
-                config.response,
-                **{key: tuple(value) if isinstance(value, list) else value},
-            ),
+        config.updated(
+            instrument={
+                "response": {key: tuple(value) if isinstance(value, list) else value}
+            }
         )
 
 
 def test_invalid_calibration_solution_is_rejected(config):
     with pytest.raises(ValueError):
-        replace(config, calibration=replace(config.calibration, solution="bbir"))
+        config.updated(calibration={"solution": "bbir"})
 
 
 def drift_config(config, sigma=1e-3, fknee_mhz=0.0, alpha=1.0):
-    return replace(
-        config,
-        response=replace(
-            config.response,
-            gain_drift_sigma=sigma,
-            gain_drift_fknee_mhz=fknee_mhz,
-            gain_drift_alpha=alpha,
-        ),
+    return config.updated(
+        instrument={
+            "response": {
+                "gain_drift_sigma": sigma,
+                "gain_drift_fknee_mhz": fknee_mhz,
+                "gain_drift_alpha": alpha,
+            }
+        }
     )
 
 
@@ -262,7 +262,7 @@ def test_gain_drift_spectrum(config, alpha):
 @pytest.mark.parametrize("simulate", [False, True])
 def test_gain_drift_scales_signal_not_noise(config, orbit, table, simulate):
     cfg = drift_config(response_config(config, simulate=simulate), sigma=0.01)
-    cfg = replace(cfg, noise=replace(cfg.noise, enabled=True))
+    cfg = cfg.updated(instrument={"detectors": {"noise": True}})
     model = SignalModel(cfg, orbit)
     drift = {
         name: g[: len(table)]
@@ -285,10 +285,7 @@ def test_gain_drift_scales_signal_not_noise(config, orbit, table, simulate):
 def test_gain_drift_in_tod(config, tmp_path):
     import h5py
 
-    cfg = replace(
-        response_config(config, gain_rms=0.0),
-        output=replace(config.output, save_tod=True),
-    )
+    cfg = response_config(config, gain_rms=0.0).updated(output={"save_tod": True})
     run_simulation(cfg, num_of_cycles=1, output_dir=tmp_path / "steady")
     run_simulation(
         drift_config(cfg, sigma=1e-3, fknee_mhz=10.0),
@@ -301,7 +298,7 @@ def test_gain_drift_in_tod(config, tmp_path):
         h5py.File(tmp_path / "drift" / "tod" / name) as drifting,
     ):
         assert "gain_drift" not in steady["response"]
-        for du in detector_units(cfg.instrument):
+        for du in detector_units(cfg.instrument.spectral):
             drift = drifting[f"response/gain_drift/{du.name}"][:]
             assert drift.size == steady[f"spectra/{du.name}"].shape[0]
             np.testing.assert_allclose(

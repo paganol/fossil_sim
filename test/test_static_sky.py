@@ -250,7 +250,7 @@ def test_ring_circles_match_sampling_per_ifg(config, orbit, tmp_path):
     )
     sky = StaticSky(
         cfg.static_sky,
-        frequency_grid_ghz(cfg.instrument),
+        frequency_grid_ghz(cfg.instrument.spectral),
         1.6,
         emission=synthetic_emission(cosmological=1.0),
     )

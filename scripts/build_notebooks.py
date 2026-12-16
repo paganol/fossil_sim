@@ -43,7 +43,7 @@ tl = config.timeline
 print(f"Scan {tl.scan_duration_s:.0f} s, Ring {tl.scans_per_ring * tl.scan_duration_s / 3600:.1f} h, "
       f"Cooler cycle {tl.cycle_duration_s / 3600:.1f} h")"""),
     md("## Orbit and the anti-Sun direction"),
-    code("""orbit = L2Orbit(config.orbit, config.simulation.mission_start_time, 365.25 * 86400)
+    code("""orbit = L2Orbit(config.spacecraft.orbit, config.simulation.mission_start_time, 365.25 * 86400)
 days = np.linspace(0, 365, 2000)
 pos_km, vel_km_s = orbit.position_velocity(days * 86400)
 speed_km_s = np.linalg.norm(vel_km_s, axis=1)
@@ -115,20 +115,20 @@ from fossil_sim.instrument import detector_units, frequency_grid_ghz
 from fossil_sim.spectra import blackbody_mjy_sr, y_distortion_mjy_sr
 
 config = load_config(Path.cwd().parent / "configs" / "baseline.toml")
-freq_ghz = frequency_grid_ghz(config.instrument)
-opd_m = opd_samples_m(config.ifg)
-delta_m = mirror_positions_m(config.ifg)
-dus = {du.name: du for du in detector_units(config.instrument)}
+freq_ghz = frequency_grid_ghz(config.instrument.spectral)
+opd_m = opd_samples_m(config.instrument)
+delta_m = mirror_positions_m(config.instrument)
+dus = {du.name: du for du in detector_units(config.instrument.spectral)}
 print(f"{freq_ghz.size} frequency bins, {delta_m.size} samples, "
       f"OPD_max = {1e3 * opd_m.max():.1f} mm, mirror δ_max = {1e3 * delta_m.max():.1f} mm "
-      f"(OPD / δ = {config.ifg.opd_per_mirror_position}, TBD)")"""),
+      f"(OPD / δ = {config.instrument.fts.opd_per_mirror_position}, TBD)")"""),
     md("""## Mode B10: sky on Port 1, BBIR on Port 2
 
 Sky = CMB blackbody plus a Compton-y distortion with $y = 10^{-5}$ (exaggerated
 for visibility); BBIR at the 2.725 K set-point."""),
     code("""y = 1e-5
 sky_mjy_sr = blackbody_mjy_sr(freq_ghz, config.sky.t_cmb_k) + y_distortion_mjy_sr(freq_ghz, y, config.sky.t_cmb_k)
-bbir_mjy_sr = blackbody_mjy_sr(freq_ghz, config.bbir.setpoints_k[0])
+bbir_mjy_sr = blackbody_mjy_sr(freq_ghz, config.instrument.bbir.setpoints_k[0])
 
 fig, axes = plt.subplots(2, 2, figsize=(11, 6), sharex=True)
 for ax, name in zip(axes.ravel(), dus):
@@ -164,7 +164,7 @@ fig.tight_layout()"""),
     md("""## Detector noise: white and 1/f
 
 With `ifg.simulate = true` the detector noise is drawn on the IFG samples,
-optionally with a 1/f component (`noise.fknee_lf_mhz`, `fknee_hf_mhz`),
+optionally with a 1/f component (`instrument.detectors.fknee_lf_mhz`, `fknee_hf_mhz`),
 generated as in litebird_sim with `ducc0.misc.OofaNoise`. The mirror
 modulation puts a bin at optical frequency $\\nu$ at the electrical frequency
 $f = \\nu\\,v_\\mathrm{OPD}/c$, so the 1/f noise only reaches the bins whose
@@ -174,15 +174,13 @@ sample noise of LF-L (unit white level), with the electrical frequencies of
 the LF band shaded. Right: variance of each fitted bin relative to white
 noise (`one_over_f_variance_factor`), the factor carried by the variance
 maps."""),
-    code("""from dataclasses import replace
-
-import numpy as np
+    code("""import numpy as np
 from scipy.signal import welch
 
 from fossil_sim.noise import SampleNoise, ifg_solvers, one_over_f_variance_factor, sample_noise_sigma
 
-simulated = replace(config, ifg=replace(config.ifg, simulate=True))
-rate_hz = config.ifg.samples_per_ifg / config.timeline.ifg_duration_s
+simulated = config.updated(ifg={"simulate": True})
+rate_hz = config.instrument.fts.samples_per_ifg / config.timeline.ifg_duration_s
 hz_per_ghz = 1e9 * 2 * opd_m.max() / config.timeline.ifg_duration_s / 299792458.0
 lf = dus["LF-L"]
 solvers = ifg_solvers(simulated, freq_ghz, list(dus.values()))
@@ -190,7 +188,7 @@ n_ifg = 2048
 
 fig, axes = plt.subplots(1, 2, figsize=(12, 4))
 for fknee_mhz, color in ((0.0, "k"), (500.0, "C0"), (2000.0, "C1")):
-    cfg = replace(simulated, noise=replace(simulated.noise, fknee_lf_mhz=fknee_mhz, fknee_hf_mhz=fknee_mhz))
+    cfg = simulated.updated(instrument={"detectors": {"fknee_lf_mhz": fknee_mhz, "fknee_hf_mhz": fknee_mhz}})
     samples = SampleNoise(cfg, lf, 0, 0, np.zeros(n_ifg, dtype=bool))[0:n_ifg]
     f_hz, psd = welch(samples.ravel() / sample_noise_sigma(cfg, lf), fs=rate_hz, nperseg=2**15)
     label = "white" if fknee_mhz == 0 else f"f_knee = {fknee_mhz / 1e3:g} Hz"
@@ -223,11 +221,11 @@ blocks break at the 300 GHz dichroic split (zoom on 200–395 GHz)."""),
 fig, axes = plt.subplots(1, 3, figsize=(13, 4))
 cases = (("none", 8.0), ("norton_beer_medium", 8.0), ("kaiser", 12.0))
 for ax, (apodization, beta) in zip(axes, cases):
-    cfg = replace(simulated, ifg=replace(simulated.ifg, apodization=apodization, kaiser_beta=beta))
+    cfg = simulated.updated(ifg={"apodization": apodization, "kaiser_beta": beta})
     covariance = sky_estimate_noise_covariance(cfg, freq_ghz, list(dus.values()))
     sigma = np.sqrt(np.diag(covariance))
     zoom = (freq_ghz >= 200) & (freq_ghz <= 395)  # around the 300 GHz dichroic split
-    half = config.instrument.freq_step_ghz / 2
+    half = config.instrument.spectral.freq_step_ghz / 2
     extent = (freq_ghz[zoom][0] - half, freq_ghz[zoom][-1] + half) * 2
     image = ax.imshow((covariance / np.outer(sigma, sigma))[np.ix_(zoom, zoom)], cmap="RdBu_r",
                       vmin=-1, vmax=1, origin="lower", extent=extent)
@@ -290,7 +288,7 @@ fig.tight_layout()"""),
 
 The observed dipole follows |v_sun + v_orbit(t)|: the orbital term modulates it
 by about ±30 km/s over the year."""),
-    code("""orbit = L2Orbit(config.orbit, config.simulation.mission_start_time, 365.25 * 86400)
+    code("""orbit = L2Orbit(config.spacecraft.orbit, config.simulation.mission_start_time, 365.25 * 86400)
 days = np.linspace(0, 365, 500)
 v_km_s = solar_velocity_km_s(sky) + orbit.position_velocity(days * 86400)[1]
 dipole_mk = 1e3 * t_k * np.linalg.norm(v_km_s, axis=1) / 299792.458
@@ -307,12 +305,12 @@ the CMB anisotropies (their Doppler modulation, dominant near the CMB peak).""")
     code("""from fossil_sim.input_sky import StaticSky, static_doppler_mjy_sr
 from fossil_sim.instrument import frequency_grid_ghz
 
-grid_ghz = frequency_grid_ghz(config.instrument)
+grid_ghz = frequency_grid_ghz(config.instrument.spectral)
 static = StaticSky(
     config.static_sky,
     grid_ghz,
-    config.instrument.beam_fwhm_deg,
-    beam_shape=config.instrument.beam_shape,
+    config.instrument.optics.beam_fwhm_deg,
+    beam_shape=config.instrument.optics.beam_shape,
 )
 nside = 64
 vectors = np.array(hp.pix2vec(nside, np.arange(hp.nside2npix(nside)))).T
@@ -370,7 +368,7 @@ for k, mode in enumerate(("B10", "B01")):
     md("""## White noise
 
 Noise per IFG and DU, flat in each band (photon noise of the loading of each
-DU, `noise.nep_model = "photon"`), the
+DU, `instrument.detectors.nep_model = "photon"`), the
 corresponding mission monopole sensitivity, and the noise per pixel of the
 10-day map (square root of the variance map)."""),
     code("""from fossil_sim.instrument import detector_units
@@ -382,7 +380,7 @@ valid_fraction = observing_scans / (observing_scans + tl.recycling_scans)
 valid_science = config.simulation.duration_days * 86400 / tl.ifg_duration_s * valid_fraction
 sigma_ifg = np.sqrt(maps.noise_variance_per_ifg)
 fig, ax = plt.subplots(figsize=(8, 4))
-for du in detector_units(config.instrument)[:2]:
+for du in detector_units(config.instrument.spectral)[:2]:
     band = du.band_mask(maps.freq_ghz)
     ax.plot(maps.freq_ghz[band], np.full(band.sum(), 1e6 * noise_sigma_mjy_sr(config, du)), label=f"{du.name}, per IFG")
 ax.plot(maps.freq_ghz, 1e6 * sigma_ifg / np.sqrt(valid_science), "k", label="sky monopole, full mission")
@@ -405,8 +403,8 @@ same 10 days without noise, Static sky and zodiacal light, so the residual
 map is the drift alone."""),
     code("""from fossil_sim.response import gain_drift
 
-drift_response = replace(config.response, gain_drift_sigma=1e-4, gain_drift_fknee_mhz=10.0)
-gamma = gain_drift(replace(config, response=drift_response), 0, 0, 40000) - 1
+drift = {"instrument": {"response": {"gain_drift_sigma": 1e-4, "gain_drift_fknee_mhz": 10.0}}}
+gamma = gain_drift(config.updated(**drift), 0, 0, 40000) - 1
 hours = np.arange(gamma.size) * tl.ifg_duration_s / 3600
 fig, ax = plt.subplots(figsize=(9, 3))
 ax.plot(hours, 1e4 * gamma, lw=0.3, color="0.7", label="per IFG")
@@ -417,10 +415,10 @@ ax.legend(fontsize=8)
 ax.set(xlabel="hours since cycle start", ylabel="γ [10⁻⁴]", title="Gain drift of LF-L, first Cooler cycle")
 fig.tight_layout()
 
-quiet = replace(config, static_sky=replace(config.static_sky, models=()),
-                zodi=replace(config.zodi, enabled=False), noise=replace(config.noise, enabled=False))
+quiet = config.updated(static_sky={"models": ()}, zodi={"enabled": False},
+                       instrument={"detectors": {"noise": False}})
 steady_maps = run_simulation(quiet, num_of_cycles=7).spectral_maps
-drift_maps = run_simulation(replace(quiet, response=drift_response), num_of_cycles=7).spectral_maps
+drift_maps = run_simulation(quiet.updated(**drift), num_of_cycles=7).spectral_maps
 residual_jy_sr = np.full(seen.size, hp.UNSEEN)
 residual_jy_sr[seen] = 1e6 * (drift_maps.sky_map(64)[i150, seen] - steady_maps.sky_map(64)[i150, seen])
 hp.mollview(residual_jy_sr, title=f"Gain-drift residual, {f:.0f} GHz, 10 days", unit="Jy/sr")

@@ -10,7 +10,6 @@ Usage::
 
 import sys
 import time
-from dataclasses import replace
 from pathlib import Path
 
 import healpy as hp
@@ -36,7 +35,7 @@ def main(config_path: Path, output_dir: Path, days: float) -> None:
     start = time.perf_counter()
     noisy = run_simulation(config, num_of_cycles=num_of_cycles)
     quiet = run_simulation(
-        replace(config, noise=replace(config.noise, enabled=False)),
+        config.updated(instrument={"detectors": {"noise": False}}),
         num_of_cycles=num_of_cycles,
     )
     elapsed_s = time.perf_counter() - start

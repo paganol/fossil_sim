@@ -1,5 +1,3 @@
-from dataclasses import replace
-
 import numpy as np
 import pytest
 
@@ -43,13 +41,13 @@ SCAN_S, RING_S = 1440.0, 23 * 1440.0
 
 
 def with_modes(config, interval_s, pattern, dead_time_s=300.0):
-    ops = replace(
-        config.operations,
-        mode_switch_interval_s=interval_s,
-        mode_pattern=tuple(pattern),
-        mode_switch_dead_time_s=dead_time_s,
+    return config.updated(
+        schedule={
+            "mode_switch_interval_s": interval_s,
+            "mode_pattern": tuple(pattern),
+            "mode_switch_dead_time_s": dead_time_s,
+        }
     )
-    return replace(config, operations=ops)
 
 
 def switch_ifgs(config, cycle_id):
@@ -133,15 +131,18 @@ def test_block_resumes_after_recycling(config):
 
 
 def test_bbir_schedule_changes_only_in_recycling(config):
-    cfg = replace(
-        config,
-        bbir=replace(config.bbir, setpoints_k=(2.6, 2.8), port_offsets_k=(0.0, 1e-3)),
+    cfg = config.updated(
+        instrument={"bbir": {"setpoints_k": (2.6, 2.8), "port_offsets_k": (0.0, 1e-3)}}
     )
     for cycle_id in (0, 1):
         tl = cycle_timeline(cfg, cycle_id)
         port_k, hf_k = bbir_temperatures_k(cfg, tl)
-        assert np.all(port_k[~tl.in_recycling, 0] == cfg.bbir.setpoints_k[cycle_id])
-        assert np.all(port_k[tl.in_recycling, 0] == cfg.bbir.setpoints_k[1 - cycle_id])
+        assert np.all(
+            port_k[~tl.in_recycling, 0] == cfg.instrument.bbir.setpoints_k[cycle_id]
+        )
+        assert np.all(
+            port_k[tl.in_recycling, 0] == cfg.instrument.bbir.setpoints_k[1 - cycle_id]
+        )
         assert np.allclose(port_k[:, 1] - port_k[:, 0], 1e-3)
         assert np.all(hf_k == 0.0)
 
@@ -164,21 +165,17 @@ def test_mode_switch_flags_follow_observing_periods(
     Without Recycling the observing period spans all cycles; with Recycling
     each cycle's Rings are one, and the BSMs are set during the window.
     """
-    cfg = replace(
-        config,
-        timeline=replace(
-            config.timeline,
-            ifgs_per_scan=4,
-            scans_per_ring=1,
-            rings_per_cycle=2,
-            recycling_scans=recycling_scans,
-        ),
-        operations=replace(
-            config.operations,
-            mode_switch_interval_s=interval_s,
-            mode_switch_dead_time_s=dead_time_s,
-            mode_pattern=pattern,
-        ),
+    cfg = config.updated(
+        # 4 IFGs per Scan
+        spacecraft={"attitude": {"spin_period_s": 4 * config.timeline.ifg_duration_s}},
+        schedule={
+            "scans_per_ring": 1,
+            "rings_per_cycle": 2,
+            "recycling_scans": recycling_scans,
+            "mode_switch_interval_s": interval_s,
+            "mode_switch_dead_time_s": dead_time_s,
+            "mode_pattern": pattern,
+        },
     )
     timelines = [cycle_timeline(cfg, c) for c in range(4)]
     cycles = [operation_flags(cfg, tl) for tl in timelines]

@@ -63,10 +63,10 @@ PHOTON_NEP_STEP_GHZ = 0.5
 
 def du_nep_w_sqrt_hz(config: Config, du: DetectorUnit) -> float:
     """NEP of one DU: given per band, or the photon NEP of its loading."""
-    nc = config.noise
-    if nc.nep_model == "photon":
+    det = config.instrument.detectors
+    if det.nep_model == "photon":
         return photon_nep_w_sqrt_hz(config, du)
-    return nc.nep_lf_w_sqrt_hz if du.name.startswith("LF") else nc.nep_hf_w_sqrt_hz
+    return det.nep_lf_w_sqrt_hz if du.name.startswith("LF") else det.nep_hf_w_sqrt_hz
 
 
 def optical_loading_w_hz(
@@ -83,19 +83,19 @@ def optical_loading_w_hz(
     detectors unattenuated. m = 1/2 is the Martin-Puplett value for a DU
     absorbing both polarisations (Coulon et al. 2026, Eq. 11–12).
     """
-    nc = config.noise
+    inst = config.instrument
     sky = isotropic_background_mjy_sr(freq_ghz, config.sky)
-    reference = blackbody_mjy_sr(freq_ghz, float(np.mean(config.bbir.setpoints_k)))
-    radiance = nc.optical_efficiency * (sky + reference)
+    reference = blackbody_mjy_sr(freq_ghz, float(np.mean(inst.bbir.setpoints_k)))
+    radiance = inst.optics.efficiency * (sky + reference)
     for emissivity, temperature in zip(
-        nc.optics_emissivity, nc.optics_temperature_k, strict=True
+        inst.optics.emissivity, inst.optics.temperature_k, strict=True
     ):
         radiance = radiance + emissivity * blackbody_mjy_sr(freq_ghz, temperature)
     transmission = du_transmission(config, du)(freq_ghz)
     return (
-        nc.modulation_efficiency
-        * nc.absorptivity
-        * etendue_m2_sr(config.instrument)
+        inst.fts.modulation_efficiency
+        * inst.detectors.absorptivity
+        * etendue_m2_sr(inst.optics)
         * transmission
         * radiance
         / SI_TO_MJY_SR
@@ -113,7 +113,7 @@ def photon_nep_w_sqrt_hz(config: Config, du: DetectorUnit) -> float:
     )
     power = optical_loading_w_hz(config, du, freq_ghz)
     freq_hz = freq_ghz * 1e9
-    etendue = etendue_m2_sr(config.instrument)
+    etendue = etendue_m2_sr(config.instrument.optics)
     integrand = 2 * H_PLANCK_J_S * freq_hz * power + 2 * power**2 * (
         C_LIGHT_M_S**2 / (freq_hz**2 * etendue)
     )
@@ -126,15 +126,15 @@ def noise_sigma_mjy_sr(config: Config, du: DetectorUnit) -> float:
     Exact for the spectral-domain noise model. For simulated IFGs the fit
     changes the bin variances; see :func:`sky_estimate_noise_variance`.
     """
-    nc = config.noise
+    inst = config.instrument
     sigma_si = du_nep_w_sqrt_hz(config, du) / (
-        np.sqrt(config.timeline.ifg_duration_s)
-        * etendue_m2_sr(config.instrument)
-        * config.instrument.freq_step_ghz
+        np.sqrt(inst.fts.ifg_duration_s)
+        * etendue_m2_sr(inst.optics)
+        * inst.spectral.freq_step_ghz
         * 1e9
-        * nc.absorptivity
-        * nc.optical_efficiency
-        * nc.modulation_efficiency
+        * inst.detectors.absorptivity
+        * inst.optics.efficiency
+        * inst.fts.modulation_efficiency
     )
     return sigma_si * SI_TO_MJY_SR
 
@@ -147,16 +147,16 @@ def sample_noise_sigma(config: Config, du: DetectorUnit) -> float:
     """
     return (
         noise_sigma_mjy_sr(config, du)
-        * config.instrument.freq_step_ghz
-        * config.noise.modulation_efficiency
-        * np.sqrt(config.ifg.samples_per_ifg / 2)
+        * config.instrument.spectral.freq_step_ghz
+        * config.instrument.fts.modulation_efficiency
+        * np.sqrt(config.instrument.fts.samples_per_ifg / 2)
     )
 
 
 def du_fknee_hz(config: Config, du: DetectorUnit) -> float:
     """Knee frequency of the 1/f noise of one DU, Hz (0: white noise)."""
-    nc = config.noise
-    fknee_mhz = nc.fknee_lf_mhz if du.name.startswith("LF") else nc.fknee_hf_mhz
+    det = config.instrument.detectors
+    fknee_mhz = det.fknee_lf_mhz if du.name.startswith("LF") else det.fknee_hf_mhz
     return fknee_mhz * 1e-3
 
 
@@ -193,14 +193,14 @@ class SampleNoise:
             cycle_id,
             du_index,
         ]
-        self.samples_per_ifg = config.ifg.samples_per_ifg
+        self.samples_per_ifg = config.instrument.fts.samples_per_ifg
         self.nthreads = config.simulation.resolved_nthreads
         self.sigma = sample_noise_sigma(config, du) * np.where(
-            in_recycling, config.noise.recycling_noise_factor, 1.0
+            in_recycling, config.schedule.recycling_noise_factor, 1.0
         )
         self.fknee_hz = du_fknee_hz(config, du)
-        self.alpha = config.noise.one_over_f_alpha
-        self.fmin_hz = config.noise.one_over_f_fmin_hz
+        self.alpha = config.instrument.detectors.one_over_f_alpha
+        self.fmin_hz = config.instrument.detectors.one_over_f_fmin_hz
         self.sample_rate_hz = self.samples_per_ifg / config.timeline.ifg_duration_s
         self._filter = None
         self._next_row = 0
@@ -287,7 +287,7 @@ def du_noise_mjy_sr(
         [config.simulation.master_seed, NOISE_COMPONENT_ID, cycle_id, du_index]
     )
     noise = np.random.default_rng(seed).standard_normal((in_recycling.size, num_bins))
-    scale = np.where(in_recycling, config.noise.recycling_noise_factor, 1.0)
+    scale = np.where(in_recycling, config.schedule.recycling_noise_factor, 1.0)
     return noise * (noise_sigma_mjy_sr(config, du) * scale)[:, None]
 
 
@@ -311,12 +311,12 @@ def fit_noise_covariance(
     fknee_hz = du_fknee_hz(config, du)
     if fknee_hz == 0:
         return sigma2 * solver @ solver.T
-    nc = config.noise
+    det = config.instrument.detectors
     size = solver.shape[1] * ONE_OVER_F_PADDING
-    rate_hz = config.ifg.samples_per_ifg / config.timeline.ifg_duration_s
+    rate_hz = config.instrument.fts.samples_per_ifg / config.timeline.ifg_duration_s
     freq_hz = np.abs(np.fft.fftfreq(size, 1 / rate_hz))
-    psd = ((freq_hz**2 + fknee_hz**2) / (freq_hz**2 + nc.one_over_f_fmin_hz**2)) ** (
-        nc.one_over_f_alpha / 2
+    psd = ((freq_hz**2 + fknee_hz**2) / (freq_hz**2 + det.one_over_f_fmin_hz**2)) ** (
+        det.one_over_f_alpha / 2
     )
     transform = np.fft.fft(solver, n=size, axis=1)
     covariance = ((transform * psd) @ transform.conj().T).real
@@ -346,15 +346,15 @@ def ifg_solvers(
     The fit basis covers the support of the DU transmission
     (:func:`fossil_sim.instrument.du_transmission`) unless it is the band mask.
     """
-    opd_m = opd_samples_m(config.ifg)
+    opd_m = opd_samples_m(config.instrument)
     transmissions = {du.name: du_transmission(config, du) for du in dus}
     return {
         du.name: differential_spectrum_solver(
             freq_ghz,
             du,
             opd_m,
-            config.noise.modulation_efficiency,
-            freq_step_ghz=config.instrument.freq_step_ghz,
+            config.instrument.fts.modulation_efficiency,
+            freq_step_ghz=config.instrument.spectral.freq_step_ghz,
             apodization=config.ifg.apodization,
             kaiser_beta=config.ifg.kaiser_beta,
             support_ghz=None

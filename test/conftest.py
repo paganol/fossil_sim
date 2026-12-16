@@ -1,4 +1,3 @@
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -22,19 +21,21 @@ def harmonic_grid_config(config):
     IFG machinery rely on (the Nyquist basis is then the FFT of the samples,
     generation steps of 3 GHz divide the grid, bin 1005 GHz exists).
     """
-    instrument = replace(
-        config.instrument,
-        freq_min_ghz=30.0,
-        band_min_ghz=30.0,
-        dichroic_split_ghz=200.0,
+    return config.updated(
+        instrument={
+            "spectral": {
+                "freq_min_ghz": 30.0,
+                "band_min_ghz": 30.0,
+                "dichroic_split_ghz": 200.0,
+            }
+        }
     )
-    return replace(config, instrument=instrument)
 
 
 @pytest.fixture(scope="session")
 def orbit(config):
     return L2Orbit(
-        config.orbit,
+        config.spacecraft.orbit,
         config.simulation.mission_start_time,
         config.simulation.duration_days * 86400.0,
     )

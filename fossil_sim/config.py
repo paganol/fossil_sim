@@ -12,7 +12,7 @@ import os
 import subprocess
 import tomllib
 import warnings
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import asdict, dataclass, field, fields, is_dataclass, replace
 from pathlib import Path
 
 import healpy as hp
@@ -73,7 +73,15 @@ class SimulationConfig:
 
 
 @dataclass(frozen=True)
-class TimelineConfig:
+class Timeline:
+    """IFG / Scan / Ring / Cooler-cycle structure, derived (``Config.timeline``).
+
+    Not a section of the file: ``ifg_duration_s`` comes from
+    ``[instrument.fts]``, ``ifgs_per_scan`` from the spin period of
+    ``[spacecraft.attitude]`` (one Scan is one spin turn), the rest from
+    ``[schedule]``.
+    """
+
     ifg_duration_s: float
     ifgs_per_scan: int
     scans_per_ring: int
@@ -103,7 +111,11 @@ class TimelineConfig:
 
 
 @dataclass(frozen=True)
-class ScanningConfig:
+class AttitudeConfig:
+    """Pointing of the spacecraft: spin, Ring stepping, Precession."""
+
+    # one Scan is one spin turn: a whole number of IFGs
+    spin_period_s: float
     spin_boresight_angle_deg: float
     ring_stepping: str
     fixed_ring_step_deg: float
@@ -137,7 +149,7 @@ class OrbitConfig:
 _L2_DISTANCE_KM = 1496509.30522  # litebird_sim (constants.EARTH_L2_DISTANCE_KM)
 _NARROW_AMPLITUDE_Y_KM = 180000.0
 _PLANCK_AMPLITUDE_Y_KM = 400000.0
-#: Named orbits for ``[orbit] preset``; keys set in the file override them.
+#: Named orbits for ``[spacecraft.orbit] preset``; keys set in the file override them.
 #: Linearised L2 dynamics tie the radial amplitude to the along-track one,
 #: A_x ≈ A_y / 3.2 (Richardson 1980), used where the team gave only A_y.
 ORBIT_PRESETS = {
@@ -183,19 +195,24 @@ ORBIT_PRESETS = {
 
 
 @dataclass(frozen=True)
-class OperationsConfig:
-    mode_switch_interval_s: float
-    mode_pattern: tuple[str, ...]
-    mode_switch_dead_time_s: float
-    recycling_data: str
-    recycling_mode: str
+class SpacecraftConfig:
+    orbit: OrbitConfig
+    attitude: AttitudeConfig
 
 
 @dataclass(frozen=True)
-class BBIRConfig:
-    setpoints_k: tuple[float, ...]
-    port_offsets_k: tuple[float, float]
-    hf_cavity_k: float
+class ScheduleConfig:
+    """Observation plan: Rings per Cooler cycle, Recycling, Modes."""
+
+    scans_per_ring: int
+    rings_per_cycle: int
+    recycling_scans: int
+    recycling_data: str
+    recycling_mode: str
+    recycling_noise_factor: float
+    mode_switch_interval_s: float
+    mode_pattern: tuple[str, ...]
+    mode_switch_dead_time_s: float
 
 
 @dataclass(frozen=True)
@@ -204,20 +221,28 @@ class MapsConfig:
 
 
 @dataclass(frozen=True)
-class InstrumentConfig:
+class FTSConfig:
+    """Moving-mirror hardware of the FTS (fossil_sim.ifg)."""
+
+    ifg_duration_s: float
+    samples_per_ifg: int
+    opd_per_mirror_position: float
+    modulation_efficiency: float
+    # None: c / (2 freq_step_ghz), the resolution equal to the bin width
+    # (InstrumentConfig.max_opd_m)
+    max_opd_m: float | None = None
+
+
+@dataclass(frozen=True)
+class SpectralConfig:
+    """Frequency bins, band, dichroic split and filters of the DUs."""
+
     freq_min_ghz: float
     freq_max_ghz: float
     freq_step_ghz: float
     band_min_ghz: float
     band_max_ghz: float
     dichroic_split_ghz: float
-    beam_fwhm_deg: float
-    # diameter of the entrance pupil (projected M1), m; with the beam it sets
-    # the étendue AΩ (fossil_sim.instrument.etendue_m2_sr)
-    aperture_diameter_m: float
-    # one of BEAM_SHAPES; sets the beam solid angle (étendue), the dipole
-    # factor b₁ and the window of the Static sky
-    beam_shape: str = "top_hat"
     # width in GHz of each cosine band edge, 0 = top-hat (IFG domain only)
     band_edge_width_ghz: float = 0.0
     # external filter curves (two-column text: GHz, transmission) of the LF
@@ -225,6 +250,45 @@ class InstrumentConfig:
     # from the directory of the config file
     filter_lf_path: str | None = None
     filter_hf_path: str | None = None
+
+
+@dataclass(frozen=True)
+class OpticsConfig:
+    """Telescope (beam, aperture) and emission of the optics."""
+
+    beam_fwhm_deg: float
+    # diameter of the entrance pupil (projected M1), m; with the beam it sets
+    # the étendue AΩ (fossil_sim.instrument.etendue_m2_sr)
+    aperture_diameter_m: float
+    efficiency: float
+    # one of BEAM_SHAPES; sets the beam solid angle (étendue), the dipole
+    # factor b₁ and the window of the Static sky
+    beam_shape: str = "top_hat"
+    # emitting optical elements (grey bodies) seen by the detectors; photon
+    # NEP only
+    emissivity: tuple[float, ...] = ()
+    temperature_k: tuple[float, ...] = ()
+
+
+@dataclass(frozen=True)
+class DetectorsConfig:
+    """Absorption and noise of the DUs (fossil_sim.noise)."""
+
+    absorptivity: float
+    nep_lf_w_sqrt_hz: float
+    nep_hf_w_sqrt_hz: float
+    # false: noiseless data
+    noise: bool = True
+    # "fixed": nep_lf/hf_w_sqrt_hz; "photon": photon NEP of each DU from its
+    # optical loading (fossil_sim.noise.photon_nep_w_sqrt_hz, Coulon et al. 2026)
+    nep_model: str = "fixed"
+    # 1/f detector noise on the IFG samples (ifg.simulate only), PSD
+    # σ² [(f² + f_knee²) / (f² + f_min²)]^(α/2) (ducc0.misc.OofaNoise);
+    # f_knee = 0: white noise
+    fknee_lf_mhz: float = 0.0
+    fknee_hf_mhz: float = 0.0
+    one_over_f_alpha: float = 1.0
+    one_over_f_fmin_hz: float = 1e-5
 
 
 @dataclass(frozen=True)
@@ -295,34 +359,9 @@ class OutputConfig:
 
 
 @dataclass(frozen=True)
-class NoiseConfig:
-    enabled: bool
-    nep_lf_w_sqrt_hz: float
-    nep_hf_w_sqrt_hz: float
-    absorptivity: float
-    optical_efficiency: float
-    modulation_efficiency: float
-    recycling_noise_factor: float
-    # "fixed": nep_lf/hf_w_sqrt_hz; "photon": photon NEP of each DU from its
-    # optical loading (fossil_sim.noise.photon_nep_w_sqrt_hz, Coulon et al. 2026)
-    nep_model: str = "fixed"
-    # emitting optical elements (grey bodies) seen by the detectors, "photon" only
-    optics_emissivity: tuple[float, ...] = ()
-    optics_temperature_k: tuple[float, ...] = ()
-    # 1/f detector noise on the IFG samples (ifg.simulate only), PSD
-    # σ² [(f² + f_knee²) / (f² + f_min²)]^(α/2) (ducc0.misc.OofaNoise);
-    # f_knee = 0: white noise
-    fknee_lf_mhz: float = 0.0
-    fknee_hf_mhz: float = 0.0
-    one_over_f_alpha: float = 1.0
-    one_over_f_fmin_hz: float = 1e-5
-
-
-@dataclass(frozen=True)
 class IFGConfig:
-    max_opd_m: float
-    opd_per_mirror_position: float
-    samples_per_ifg: int
+    """Measurement model and spectrum estimator (not the FTS hardware)."""
+
     simulate: bool
     sky_variation: bool
     # frequency grid the IFGs are generated on (None: the instrument grid)
@@ -356,6 +395,30 @@ class ResponseConfig:
     gain_drift_fmin_hz: float = 1e-5
 
 
+@dataclass(frozen=True)
+class BBIRConfig:
+    setpoints_k: tuple[float, ...]
+    port_offsets_k: tuple[float, float]
+    hf_cavity_k: float
+
+
+@dataclass(frozen=True)
+class InstrumentConfig:
+    fts: FTSConfig
+    spectral: SpectralConfig
+    optics: OpticsConfig
+    detectors: DetectorsConfig
+    bbir: BBIRConfig
+    response: ResponseConfig = field(default_factory=ResponseConfig)
+
+    @property
+    def max_opd_m(self) -> float:
+        """``fts.max_opd_m``, or c / (2 ``spectral.freq_step_ghz``) when unset."""
+        if self.fts.max_opd_m is not None:
+            return self.fts.max_opd_m
+        return C_LIGHT_M_S / (2 * self.spectral.freq_step_ghz * 1e9)
+
+
 CALIBRATION_SOLUTIONS = ("nominal", "true")
 NEP_MODELS = ("fixed", "photon")
 
@@ -368,25 +431,41 @@ class CalibrationConfig:
 @dataclass(frozen=True)
 class Config:
     simulation: SimulationConfig
-    timeline: TimelineConfig
-    scanning: ScanningConfig
-    orbit: OrbitConfig
-    operations: OperationsConfig
-    bbir: BBIRConfig
-    maps: MapsConfig
+    schedule: ScheduleConfig
+    spacecraft: SpacecraftConfig
     instrument: InstrumentConfig
-    ifg: IFGConfig
     sky: SkyConfig
     static_sky: StaticSkyConfig
     zodi: ZodiConfig
+    ifg: IFGConfig
+    maps: MapsConfig
     output: OutputConfig
-    noise: NoiseConfig
-    response: ResponseConfig = field(default_factory=ResponseConfig)
     calibration: CalibrationConfig = field(default_factory=CalibrationConfig)
     source_path: str | None = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         validate(self)
+
+    @property
+    def timeline(self) -> Timeline:
+        """IFG / Scan / Ring / cycle structure derived from several sections."""
+        fts, sc = self.instrument.fts, self.schedule
+        return Timeline(
+            ifg_duration_s=fts.ifg_duration_s,
+            ifgs_per_scan=round(
+                self.spacecraft.attitude.spin_period_s / fts.ifg_duration_s
+            ),
+            scans_per_ring=sc.scans_per_ring,
+            rings_per_cycle=sc.rings_per_cycle,
+            recycling_scans=sc.recycling_scans,
+        )
+
+    def updated(self, **changes) -> "Config":
+        """Copy with some values changed, given as nested dicts like the file::
+
+            cfg.updated(ifg={"simulate": True}, instrument={"detectors": {"noise": False}})
+        """
+        return _updated(self, changes)
 
     def to_dict(self) -> dict:
         """Configuration as a plain dict (without ``source_path``)."""
@@ -437,7 +516,7 @@ class Config:
         return result
 
 
-# DU kinds that take an external filter curve (instrument.filter_<kind>_path)
+# DU kinds that take an external filter curve (instrument.spectral.filter_<kind>_path)
 FILTER_KINDS = ("lf", "hf")
 
 
@@ -447,7 +526,7 @@ def filter_curve_path(config: "Config", kind: str) -> Path | None:
     Relative paths are taken from the directory of the config file (the
     working directory for a config without a file).
     """
-    value = getattr(config.instrument, f"filter_{kind}_path")
+    value = getattr(config.instrument.spectral, f"filter_{kind}_path")
     if value is None:
         return None
     path = Path(value).expanduser()
@@ -456,52 +535,74 @@ def filter_curve_path(config: "Config", kind: str) -> Path | None:
     return path
 
 
-def _build(cls, values: dict):
-    """Build a section dataclass, turning lists into tuples."""
-    known = {f.name for f in fields(cls)}
-    unknown = set(values) - known
+# sections of the earlier flat layout, now nested or merged (see CHANGELOG)
+_FORMER_SECTIONS = {
+    "timeline": "[schedule], [instrument.fts] (ifg_duration_s) and "
+    "[spacecraft.attitude] (spin_period_s)",
+    "operations": "[schedule]",
+    "scanning": "[spacecraft.attitude]",
+    "orbit": "[spacecraft.orbit]",
+    "bbir": "[instrument.bbir]",
+    "response": "[instrument.response]",
+    "noise": "[instrument.detectors], [instrument.optics], [instrument.fts] "
+    "and [schedule]",
+}
+
+
+def _build(cls, values: dict, path: str = "", **extra):
+    """Build a (nested) section dataclass, turning lists into tuples.
+
+    A field whose type is a dataclass is a sub-table, built from
+    ``values[name]`` (an empty table when the file leaves it out).
+    """
+    known = {f.name: f for f in fields(cls) if f.name != "source_path"}
+    unknown = set(values) - set(known)
     if unknown:
-        raise ValueError(f"Unknown keys in [{cls.__name__}]: {sorted(unknown)}")
-    return cls(**{k: tuple(v) if isinstance(v, list) else v for k, v in values.items()})
+        where = f"[{path}]" if path else "the top level"
+        raise ValueError(f"Unknown keys in {where}: {sorted(unknown)}")
+    kwargs = {}
+    for name, f in known.items():
+        sub_path = f"{path}.{name}" if path else name
+        if is_dataclass(f.type):
+            kwargs[name] = _build(f.type, values.get(name, {}), sub_path)
+        elif name in values:
+            value = values[name]
+            kwargs[name] = tuple(value) if isinstance(value, list) else value
+    return cls(**kwargs, **extra)
 
 
 def config_from_dict(values: dict, source_path: str | None = None) -> Config:
     """Build a validated :class:`Config` from a nested dict (as read from TOML)."""
-    if "band_edge_fraction" in values.get("instrument", {}):
+    former = sorted(set(values) & set(_FORMER_SECTIONS))
+    if former:
+        moved = "; ".join(f"[{name}] -> {_FORMER_SECTIONS[name]}" for name in former)
         raise ValueError(
-            "instrument.band_edge_fraction was replaced by band_edge_width_ghz, "
-            "the width in GHz of each cosine band edge"
+            f"Sections of the former layout: {moved} (see configs/baseline.toml)"
         )
-    if "etendue_cm2_sr" in values.get("noise", {}):
-        raise ValueError(
-            "noise.etendue_cm2_sr was replaced by instrument.aperture_diameter_m: "
-            "the étendue is the pupil area times the beam solid angle"
-        )
-    old_orbit_keys = {
-        "lissajous_radius1_km",
-        "lissajous_radius2_km",
-        "lissajous_freq1_cycles_yr",
-        "lissajous_freq2_cycles_yr",
-        "lissajous_phase_deg",
-    } & set(values.get("orbit", {}))
-    if old_orbit_keys:
-        raise ValueError(
-            f"orbit: {sorted(old_orbit_keys)} were replaced by "
-            "lissajous_amplitude_{x,y,z}_km, lissajous_period_{xy,z}_days and "
-            'lissajous_phase_{xy,z}_deg; preset = "wmap_lissajous" gives the '
-            "former default orbit"
-        )
-    values = {**values, "orbit": resolve_orbit_preset(values.get("orbit", {}))}
-    sections = {
-        f.name: _build(f.type, values.get(f.name, {}))
-        for f in fields(Config)
-        if f.name != "source_path"
+    spacecraft = values.get("spacecraft", {})
+    values = {
+        **values,
+        "spacecraft": {
+            **spacecraft,
+            "orbit": resolve_orbit_preset(spacecraft.get("orbit", {})),
+        },
     }
-    return Config(**sections, source_path=source_path)
+    return _build(Config, values, source_path=source_path)
+
+
+def _updated(obj, changes: dict):
+    """``obj`` with ``changes`` applied, recursing into nested dataclasses."""
+    kwargs = {}
+    for name, value in changes.items():
+        current = getattr(obj, name)
+        if isinstance(value, dict) and is_dataclass(current):
+            value = _updated(current, value)
+        kwargs[name] = value
+    return replace(obj, **kwargs)
 
 
 def resolve_orbit_preset(orbit: dict) -> dict:
-    """[orbit] values with the named preset filling the keys left out.
+    """[spacecraft.orbit] values with the named preset filling the keys left out.
 
     >>> resolve_orbit_preset({"preset": "narrow_lissajous"})["lissajous_period_xy_days"]
     147.0
@@ -510,7 +611,9 @@ def resolve_orbit_preset(orbit: dict) -> dict:
     if name is None:
         return dict(orbit)
     if name not in ORBIT_PRESETS:
-        raise ValueError(f"orbit.preset must be one of {tuple(ORBIT_PRESETS)}")
+        raise ValueError(
+            f"spacecraft.orbit.preset must be one of {tuple(ORBIT_PRESETS)}"
+        )
     return {**ORBIT_PRESETS[name], **orbit}
 
 
@@ -522,58 +625,81 @@ def load_config(path: str | Path) -> Config:
 
 def validate(config: Config) -> None:
     """Raise ``ValueError`` on inconsistent or out-of-range parameters."""
-    tl, sc, ops, bbir = config.timeline, config.scanning, config.operations, config.bbir
-    for name in ("ifgs_per_scan", "scans_per_ring", "rings_per_cycle"):
-        if getattr(tl, name) < 1:
-            raise ValueError(f"timeline.{name} must be >= 1")
-    if tl.recycling_scans < 0 or tl.ifg_duration_s <= 0:
-        raise ValueError("timeline: recycling_scans >= 0 and ifg_duration_s > 0")
+    sched, att = config.schedule, config.spacecraft.attitude
+    inst = config.instrument
+    fts, spec, opt, det = inst.fts, inst.spectral, inst.optics, inst.detectors
+    bbir = inst.bbir
+    if fts.ifg_duration_s <= 0:
+        raise ValueError("instrument.fts.ifg_duration_s must be > 0")
+    if spec.freq_step_ghz <= 0 or spec.freq_min_ghz >= spec.freq_max_ghz:
+        raise ValueError(
+            "instrument.spectral: freq_step_ghz > 0 and freq_min_ghz < freq_max_ghz"
+        )
+    ifgs_per_scan = att.spin_period_s / fts.ifg_duration_s
+    if ifgs_per_scan < 1 or abs(ifgs_per_scan - round(ifgs_per_scan)) > 1e-9:
+        raise ValueError(
+            "spacecraft.attitude.spin_period_s must be a positive multiple of "
+            "instrument.fts.ifg_duration_s (one Scan is one spin turn)"
+        )
+    for name in ("scans_per_ring", "rings_per_cycle"):
+        if getattr(sched, name) < 1:
+            raise ValueError(f"schedule.{name} must be >= 1")
+    if sched.recycling_scans < 0:
+        raise ValueError("schedule.recycling_scans must be >= 0")
     if config.simulation.duration_days <= 0:
         raise ValueError("simulation.duration_days must be > 0")
-    if sc.ring_stepping not in RING_STEPPING_RULES:
-        raise ValueError(f"scanning.ring_stepping must be one of {RING_STEPPING_RULES}")
-    if sc.ring_stepping != "fixed":
-        worst_saa_deg = sc.precession_amplitude_deg + SAA_STEPPING_MARGIN_DEG
-        if worst_saa_deg > sc.max_saa_deg:
+    if att.ring_stepping not in RING_STEPPING_RULES:
+        raise ValueError(
+            f"spacecraft.attitude.ring_stepping must be one of {RING_STEPPING_RULES}"
+        )
+    if att.ring_stepping != "fixed":
+        worst_saa_deg = att.precession_amplitude_deg + SAA_STEPPING_MARGIN_DEG
+        if worst_saa_deg > att.max_saa_deg:
             raise ValueError(
                 f"Precession amplitude + stepping offset ({worst_saa_deg} deg) "
-                f"exceeds max_saa_deg ({sc.max_saa_deg} deg)"
+                f"exceeds max_saa_deg ({att.max_saa_deg} deg)"
             )
-    pole_gap_deg = abs(90.0 - sc.spin_boresight_angle_deg) - sc.precession_amplitude_deg
+    pole_gap_deg = (
+        abs(90.0 - att.spin_boresight_angle_deg) - att.precession_amplitude_deg
+    )
     if pole_gap_deg > 0:
         warnings.warn(
             f"Ecliptic poles never observed: |90° − spin_boresight_angle_deg| exceeds "
             f"precession_amplitude_deg by {pole_gap_deg} deg",
             stacklevel=2,
         )
-    if sc.precession_amplitude_deg > 0 and sc.precession_period_days <= 0:
-        raise ValueError("scanning.precession_period_days must be > 0")
-    bad_modes = set(ops.mode_pattern) | {ops.recycling_mode}
-    if not ops.mode_pattern or not bad_modes <= set(MODES):
+    if att.precession_amplitude_deg > 0 and att.precession_period_days <= 0:
+        raise ValueError("spacecraft.attitude.precession_period_days must be > 0")
+    bad_modes = set(sched.mode_pattern) | {sched.recycling_mode}
+    if not sched.mode_pattern or not bad_modes <= set(MODES):
         raise ValueError(f"Modes must be in {MODES}, got {sorted(bad_modes)}")
-    block_ifgs = ops.mode_switch_interval_s / tl.ifg_duration_s
+    block_ifgs = sched.mode_switch_interval_s / fts.ifg_duration_s
     if block_ifgs < 1 or abs(block_ifgs - round(block_ifgs)) > 1e-9:
         raise ValueError(
-            "operations.mode_switch_interval_s must be a positive multiple of "
-            "timeline.ifg_duration_s"
+            "schedule.mode_switch_interval_s must be a positive multiple of "
+            "instrument.fts.ifg_duration_s"
         )
-    if not 0 <= ops.mode_switch_dead_time_s < ops.mode_switch_interval_s:
+    if not 0 <= sched.mode_switch_dead_time_s < sched.mode_switch_interval_s:
         raise ValueError(
-            "operations.mode_switch_dead_time_s must be in [0, mode_switch_interval_s)"
+            "schedule.mode_switch_dead_time_s must be in [0, mode_switch_interval_s)"
         )
-    if ops.recycling_data not in ("flagged", "off"):
-        raise ValueError("operations.recycling_data must be 'flagged' or 'off'")
-    if config.ifg.opd_per_mirror_position <= 0 or config.ifg.max_opd_m <= 0:
-        raise ValueError("ifg: max_opd_m and opd_per_mirror_position must be > 0")
-    if config.ifg.samples_per_ifg < 2:
-        raise ValueError("ifg.samples_per_ifg must be >= 2")
-    opd_step_m = 2 * config.ifg.max_opd_m / (config.ifg.samples_per_ifg - 1)
-    if (
-        config.ifg.simulate
-        and opd_step_m * config.instrument.freq_max_ghz * 1e9 > 0.5 * C_LIGHT_M_S
-    ):
+    if sched.recycling_data not in ("flagged", "off"):
+        raise ValueError("schedule.recycling_data must be 'flagged' or 'off'")
+    if not sched.recycling_noise_factor > 0:
+        raise ValueError("schedule.recycling_noise_factor must be > 0")
+    if fts.opd_per_mirror_position <= 0 or inst.max_opd_m <= 0:
         raise ValueError(
-            "ifg.samples_per_ifg too few to sample instrument.freq_max_ghz"
+            "instrument.fts: max_opd_m and opd_per_mirror_position must be > 0"
+        )
+    if fts.samples_per_ifg < 2:
+        raise ValueError("instrument.fts.samples_per_ifg must be >= 2")
+    if not 0 < fts.modulation_efficiency <= 1:
+        raise ValueError("instrument.fts.modulation_efficiency must be in (0, 1]")
+    opd_step_m = 2 * inst.max_opd_m / (fts.samples_per_ifg - 1)
+    if config.ifg.simulate and opd_step_m * spec.freq_max_ghz * 1e9 > 0.5 * C_LIGHT_M_S:
+        raise ValueError(
+            "instrument.fts.samples_per_ifg too few to sample "
+            "instrument.spectral.freq_max_ghz"
         )
     _validate_filter_curves(config)
     _validate_generation_grid(config, opd_step_m)
@@ -605,9 +731,11 @@ def validate(config: Config) -> None:
         raise ValueError("static_sky: nside and lmax must be >= 1")
     if not 0 <= st.rank_epsilon < 1:  # also NaN
         raise ValueError("static_sky.rank_epsilon must be in [0, 1) (0 = off)")
-    orbit = config.orbit
+    orbit = config.spacecraft.orbit
     if orbit.preset is not None and orbit.preset not in ORBIT_PRESETS:
-        raise ValueError(f"orbit.preset must be one of {tuple(ORBIT_PRESETS)}")
+        raise ValueError(
+            f"spacecraft.orbit.preset must be one of {tuple(ORBIT_PRESETS)}"
+        )
     if (
         min(
             orbit.lissajous_amplitude_x_km,
@@ -616,9 +744,9 @@ def validate(config: Config) -> None:
         )
         < 0
     ):
-        raise ValueError("orbit: Lissajous amplitudes must be >= 0")
+        raise ValueError("spacecraft.orbit: Lissajous amplitudes must be >= 0")
     if orbit.lissajous_period_xy_days <= 0 or orbit.lissajous_period_z_days <= 0:
-        raise ValueError("orbit: Lissajous periods must be > 0")
+        raise ValueError("spacecraft.orbit: Lissajous periods must be > 0")
     if config.zodi.gauss_quad_degree < 1:
         raise ValueError("zodi.gauss_quad_degree must be >= 1")
     if config.simulation.nthreads is not None and config.simulation.nthreads < 1:
@@ -626,84 +754,87 @@ def validate(config: Config) -> None:
             "simulation.nthreads must be >= 1 (omit it: OMP_NUM_THREADS or 1)"
         )
     if not bbir.setpoints_k or len(bbir.port_offsets_k) != 2:
-        raise ValueError("bbir: setpoints_k non-empty, port_offsets_k of length 2")
-    if config.timeline.recycling_scans == 0 and len(set(bbir.setpoints_k)) > 1:
         raise ValueError(
-            "bbir.setpoints_k: set-point changes need Recycling windows "
-            "(timeline.recycling_scans > 0), the transient is not modelled"
+            "instrument.bbir: setpoints_k non-empty, port_offsets_k of length 2"
+        )
+    if sched.recycling_scans == 0 and len(set(bbir.setpoints_k)) > 1:
+        raise ValueError(
+            "instrument.bbir.setpoints_k: set-point changes need Recycling windows "
+            "(schedule.recycling_scans > 0), the transient is not modelled"
         )
     if bbir.hf_cavity_k != 0:
-        raise ValueError("bbir.hf_cavity_k: the HF cavity is not modelled yet, use 0")
-    inst = config.instrument
-    if inst.freq_step_ghz <= 0 or inst.freq_min_ghz >= inst.freq_max_ghz:
         raise ValueError(
-            "instrument: freq_step_ghz > 0 and freq_min_ghz < freq_max_ghz"
+            "instrument.bbir.hf_cavity_k: the HF cavity is not modelled yet, use 0"
         )
-    if inst.freq_min_ghz < inst.band_min_ghz or inst.freq_max_ghz > inst.band_max_ghz:
-        raise ValueError("instrument: the frequency grid must lie inside the band")
-    if not inst.band_min_ghz < inst.dichroic_split_ghz < inst.band_max_ghz:
-        raise ValueError("instrument: dichroic_split_ghz must lie inside the band")
-    if inst.beam_fwhm_deg <= 0 or inst.aperture_diameter_m <= 0:
+    if spec.freq_min_ghz < spec.band_min_ghz or spec.freq_max_ghz > spec.band_max_ghz:
         raise ValueError(
-            "instrument: beam_fwhm_deg and aperture_diameter_m must be > 0"
+            "instrument.spectral: the frequency grid must lie inside the band"
         )
-    if inst.beam_shape not in BEAM_SHAPES:
-        raise ValueError(f"instrument.beam_shape must be one of {BEAM_SHAPES}")
+    if not spec.band_min_ghz < spec.dichroic_split_ghz < spec.band_max_ghz:
+        raise ValueError(
+            "instrument.spectral: dichroic_split_ghz must lie inside the band"
+        )
+    if opt.beam_fwhm_deg <= 0 or opt.aperture_diameter_m <= 0:
+        raise ValueError(
+            "instrument.optics: beam_fwhm_deg and aperture_diameter_m must be > 0"
+        )
+    if opt.beam_shape not in BEAM_SHAPES:
+        raise ValueError(f"instrument.optics.beam_shape must be one of {BEAM_SHAPES}")
+    if not opt.efficiency > 0:
+        raise ValueError("instrument.optics.efficiency must be > 0")
+    if len(opt.emissivity) != len(opt.temperature_k):
+        raise ValueError(
+            "instrument.optics: emissivity and temperature_k need equal lengths"
+        )
+    if any(not 0 <= e <= 1 for e in opt.emissivity) or any(
+        not t > 0 for t in opt.temperature_k
+    ):
+        raise ValueError(
+            "instrument.optics: emissivities in [0, 1] and temperatures > 0"
+        )
     for nside in config.maps.nsides:
         if not hp.isnsideok(nside, nest=True):  # powers of 2 only
             raise ValueError(f"maps.nsides: {nside} is not a power of 2")
     # spectral resolution c / (2 x_max) must resolve the grid step
-    if config.ifg.max_opd_m * inst.freq_step_ghz * 1e9 < 0.5 * C_LIGHT_M_S * (1 - 1e-9):
-        raise ValueError("ifg.max_opd_m too short for instrument.freq_step_ghz")
-    nc = config.noise
-    if (
-        min(
-            nc.nep_lf_w_sqrt_hz,
-            nc.nep_hf_w_sqrt_hz,
-            nc.absorptivity,
-            nc.optical_efficiency,
-            nc.modulation_efficiency,
-            nc.recycling_noise_factor,
-        )
-        <= 0
-    ):
-        raise ValueError("noise: all parameters must be > 0")
-    if nc.modulation_efficiency > 1:
-        raise ValueError("noise.modulation_efficiency must be in (0, 1]")
-    if nc.nep_model not in NEP_MODELS:
-        raise ValueError(f"noise.nep_model must be one of {NEP_MODELS}")
-    if len(nc.optics_emissivity) != len(nc.optics_temperature_k):
+    if inst.max_opd_m * spec.freq_step_ghz * 1e9 < 0.5 * C_LIGHT_M_S * (1 - 1e-9):
         raise ValueError(
-            "noise: optics_emissivity and optics_temperature_k need equal lengths"
+            "instrument.fts.max_opd_m too short for instrument.spectral.freq_step_ghz"
         )
-    if any(not 0 <= e <= 1 for e in nc.optics_emissivity) or any(
-        not t > 0 for t in nc.optics_temperature_k
-    ):
-        raise ValueError("noise: optics emissivities in [0, 1] and temperatures > 0")
-    fknees_hz = [nc.fknee_lf_mhz * 1e-3, nc.fknee_hf_mhz * 1e-3]
-    if min(fknees_hz) < 0 or nc.one_over_f_alpha <= 0 or nc.one_over_f_fmin_hz <= 0:
+    if min(det.nep_lf_w_sqrt_hz, det.nep_hf_w_sqrt_hz, det.absorptivity) <= 0:
         raise ValueError(
-            "noise: fknee_lf/hf_mhz >= 0, one_over_f_alpha and _fmin_hz > 0"
+            "instrument.detectors: nep_lf/hf_w_sqrt_hz and absorptivity must be > 0"
+        )
+    if det.nep_model not in NEP_MODELS:
+        raise ValueError(f"instrument.detectors.nep_model must be one of {NEP_MODELS}")
+    fknees_hz = [det.fknee_lf_mhz * 1e-3, det.fknee_hf_mhz * 1e-3]
+    if min(fknees_hz) < 0 or det.one_over_f_alpha <= 0 or det.one_over_f_fmin_hz <= 0:
+        raise ValueError(
+            "instrument.detectors: fknee_lf/hf_mhz >= 0, one_over_f_alpha and "
+            "_fmin_hz > 0"
         )
     if max(fknees_hz) > 0:
         if not config.ifg.simulate:
-            raise ValueError("noise: 1/f noise (fknee_*_mhz > 0) needs ifg.simulate")
-        sample_rate_hz = config.ifg.samples_per_ifg / config.timeline.ifg_duration_s
+            raise ValueError(
+                "instrument.detectors: 1/f noise (fknee_*_mhz > 0) needs ifg.simulate"
+            )
+        sample_rate_hz = fts.samples_per_ifg / fts.ifg_duration_s
         if any(
-            0 < f <= nc.one_over_f_fmin_hz or f >= sample_rate_hz / 2 for f in fknees_hz
+            0 < f <= det.one_over_f_fmin_hz or f >= sample_rate_hz / 2
+            for f in fknees_hz
         ):
             raise ValueError(
-                "noise: fknee_*_mhz must lie between one_over_f_fmin_hz and the "
-                "Nyquist frequency of the IFG samples"
+                "instrument.detectors: fknee_*_mhz must lie between "
+                "one_over_f_fmin_hz and the Nyquist frequency of the IFG samples"
             )
-    rc = config.response
+    rc = inst.response
     if len(rc.gain) != 4 or len(rc.offset_emissivity) != 4:
         raise ValueError(
-            "response: gain and offset_emissivity need one value per DU (4)"
+            "instrument.response: gain and offset_emissivity need one value per DU (4)"
         )
     if min(rc.gain) <= 0 or rc.gain_rms < 0 or rc.instrument_temperature_k <= 0:
         raise ValueError(
-            "response: gain > 0, gain_rms >= 0 and instrument_temperature_k > 0"
+            "instrument.response: gain > 0, gain_rms >= 0 and "
+            "instrument_temperature_k > 0"
         )
     if (
         min(rc.gain_drift_sigma, rc.gain_drift_fknee_mhz) < 0
@@ -711,15 +842,16 @@ def validate(config: Config) -> None:
         or rc.gain_drift_fmin_hz <= 0
     ):
         raise ValueError(
-            "response: gain_drift_sigma, _fknee_mhz >= 0; _alpha, _fmin_hz > 0"
+            "instrument.response: gain_drift_sigma, _fknee_mhz >= 0; "
+            "_alpha, _fmin_hz > 0"
         )
     fknee_hz = rc.gain_drift_fknee_mhz * 1e-3
     if fknee_hz > 0 and not (
-        rc.gain_drift_fmin_hz < fknee_hz < 0.5 / config.timeline.ifg_duration_s
+        rc.gain_drift_fmin_hz < fknee_hz < 0.5 / fts.ifg_duration_s
     ):
         raise ValueError(
-            "response.gain_drift_fknee_mhz must lie between gain_drift_fmin_hz "
-            "and the Nyquist frequency of the IFGs"
+            "instrument.response.gain_drift_fknee_mhz must lie between "
+            "gain_drift_fmin_hz and the Nyquist frequency of the IFGs"
         )
     if config.calibration.solution not in CALIBRATION_SOLUTIONS:
         raise ValueError(f"calibration.solution must be one of {CALIBRATION_SOLUTIONS}")
@@ -756,7 +888,7 @@ def cubic_stencil_range(lo_ghz: float, hi_ghz: float, step: float) -> tuple[int,
 
 def _validate_filter_curves(config: Config) -> None:
     """Filter curves: readable, valid, transmitting in the band of their DUs."""
-    inst = config.instrument
+    inst = config.instrument.spectral
     bands = {
         "lf": (inst.band_min_ghz, inst.dichroic_split_ghz),
         "hf": (inst.dichroic_split_ghz, inst.band_max_ghz),
@@ -766,22 +898,24 @@ def _validate_filter_curves(config: Config) -> None:
         if path is None:
             continue
         if not path.is_file():
-            raise ValueError(f"instrument.filter_{kind}_path: no file {path}")
+            raise ValueError(f"instrument.spectral.filter_{kind}_path: no file {path}")
         try:
             curve = load_filter_curve(path)
         except ValueError as error:
-            raise ValueError(f"instrument.filter_{kind}_path: {error}") from error
+            raise ValueError(
+                f"instrument.spectral.filter_{kind}_path: {error}"
+            ) from error
         support_lo, support_hi = curve.support_ghz()
         if support_hi <= band_lo or support_lo >= band_hi:
             raise ValueError(
-                f"instrument.filter_{kind}_path: the filter does not transmit in "
+                f"instrument.spectral.filter_{kind}_path: the filter does not transmit in "
                 f"the {kind.upper()} band, {band_lo:g}–{band_hi:g} GHz"
             )
 
 
 def _validate_generation_grid(config: Config, opd_step_m: float) -> None:
     """IFG generation grid and band edges (docs: Interferogram)."""
-    ifg, inst = config.ifg, config.instrument
+    ifg, inst = config.ifg, config.instrument.spectral
     step, max_ghz = ifg.generation_freq_step_ghz, ifg.generation_freq_max_ghz
     if (step is None) != (max_ghz is None):
         raise ValueError(
@@ -802,12 +936,12 @@ def _validate_generation_grid(config: Config, opd_step_m: float) -> None:
             and _is_multiple(inst.freq_min_ghz, step)
         ):
             raise ValueError(
-                "ifg.generation_freq_step_ghz must divide instrument.freq_step_ghz "
-                "and instrument.freq_min_ghz"
+                "ifg.generation_freq_step_ghz must divide instrument.spectral."
+                "freq_step_ghz and freq_min_ghz"
             )
         if max_ghz < inst.freq_max_ghz:
             raise ValueError(
-                "ifg.generation_freq_max_ghz must be >= instrument.freq_max_ghz"
+                "ifg.generation_freq_max_ghz must be >= instrument.spectral.freq_max_ghz"
             )
         if cubic:
             lo, hi = _transmitted_range_ghz(config)
@@ -831,23 +965,23 @@ def _validate_generation_grid(config: Config, opd_step_m: float) -> None:
         step is not None or inst.band_edge_width_ghz > 0 or filters
     ):
         warnings.warn(
-            "ifg.generation_freq_*, instrument.band_edge_width_ghz and the filter "
-            "curves act only in the IFG domain (ifg.simulate = true): ignored in "
-            "the spectral domain (the filter curves still enter the photon NEP)",
+            "ifg.generation_freq_*, instrument.spectral.band_edge_width_ghz and the "
+            "filter curves act only in the IFG domain (ifg.simulate = true): "
+            "ignored in the spectral domain (the filter curves still enter the photon NEP)",
             stacklevel=3,
         )
     w = inst.band_edge_width_ghz
     lo, split, hi = inst.band_min_ghz, inst.dichroic_split_ghz, inst.band_max_ghz
     if not w >= 0 or w / 2 >= lo or w > split - lo or w > hi - split:
         raise ValueError(
-            "instrument.band_edge_width_ghz must be >= 0, below 2 band_min_ghz "
+            "instrument.spectral.band_edge_width_ghz must be >= 0, below 2 band_min_ghz "
             "(transmission above 0 GHz), with non-overlapping edges"
         )
 
 
 def _transmitted_range_ghz(config: Config) -> tuple[float, float]:
     """Lowest and highest frequency any DU transmits (band edges or filter curves)."""
-    inst = config.instrument
+    inst = config.instrument.spectral
     w = inst.band_edge_width_ghz
     ranges = {
         "lf": (inst.band_min_ghz - w / 2, inst.dichroic_split_ghz + w / 2),

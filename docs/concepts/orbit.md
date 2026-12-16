@@ -67,7 +67,7 @@ is in the Earth penumbra when it falls below about $13.4\times10^3$ km.
 
 ### Presets
 
-`[orbit] preset` names one of the orbits of
+`[spacecraft.orbit] preset` names one of the orbits of
 {data}`fossil_sim.config.ORBIT_PRESETS`; any key set in the file overrides
 the preset value.
 

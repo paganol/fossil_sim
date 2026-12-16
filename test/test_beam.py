@@ -50,7 +50,7 @@ def test_unknown_shape_is_rejected():
 
 def test_etendue_follows_the_beam_shape(config):
     gaussian = replace(
-        config.instrument,
+        config.instrument.optics,
         aperture_diameter_m=0.4,
         beam_fwhm_deg=1.6,
         beam_shape="gaussian",

@@ -108,7 +108,7 @@ def build_ifg_table(config: Config, orbit: L2Orbit, cycle_id: int) -> np.ndarray
     timeline = cycle_timeline(config, cycle_id)
     pointing = cycle_pointing(config, orbit, timeline)
     mode, flags = operation_flags(config, timeline)
-    flags[pointing.saa_rad > np.deg2rad(config.scanning.max_saa_deg)] |= (
+    flags[pointing.saa_rad > np.deg2rad(config.spacecraft.attitude.max_saa_deg)] |= (
         FLAG_SAA_EXCEEDED
     )
     port_k, hf_k = bbir_temperatures_k(config, timeline)
@@ -127,7 +127,7 @@ def build_ifg_table(config: Config, orbit: L2Orbit, cycle_id: int) -> np.ndarray
     table["saa_rad"] = pointing.saa_rad
     table["bbir_port_temperature_k"] = port_k
     table["bbir_hf_temperature_k"] = hf_k
-    if config.operations.recycling_data == "off":
+    if config.schedule.recycling_data == "off":
         table = table[~timeline.in_recycling]
     return table
 
@@ -178,7 +178,7 @@ def generation_weights(
             generation_freq_ghz,
             du,
             opd_m,
-            config.instrument.freq_step_ghz if step is None else step,
+            config.instrument.spectral.freq_step_ghz if step is None else step,
             gain=generation_gain,
             transmission=transmission(generation_freq_ghz),
         )
@@ -216,7 +216,7 @@ class SignalModel:
         self.config = config
         self.orbit = orbit
         self.static_sky = static_sky
-        self.freq_ghz = frequency_grid_ghz(config.instrument)
+        self.freq_ghz = frequency_grid_ghz(config.instrument.spectral)
         # sky, Static sky, zodi and BBIR entering the instrument
         self.sky_freq_ghz = sky_frequency_grid_ghz(config)
         self.zodi = (
@@ -224,21 +224,22 @@ class SignalModel:
             if config.zodi.enabled
             else None
         )
-        self.dus = detector_units(config.instrument)
+        self.dus = detector_units(config.instrument.spectral)
         self.response = true_response(config, self.freq_ghz, self.dus)
         self.calibration = calibration_solution(config, self.freq_ghz, self.dus)
         self.solar_velocity_km_s = solar_velocity_km_s(config.sky)
         self.beam_factor = (
             dipole_beam_factor(
-                config.instrument.beam_fwhm_deg, config.instrument.beam_shape
+                config.instrument.optics.beam_fwhm_deg,
+                config.instrument.optics.beam_shape,
             )
             if config.sky.apply_beam_to_dipole
             else 1.0
         )
         if config.ifg.simulate:
-            self.opd_m = opd_samples_m(config.ifg)
+            self.opd_m = opd_samples_m(config.instrument)
             self.sample_weights = sample_weights(
-                config.ifg.samples_per_ifg, SKY_GRID_PER_IFG
+                config.instrument.fts.samples_per_ifg, SKY_GRID_PER_IFG
             )
             # least-squares solver of each DU, shared with the noise variance
             self.solvers = ifg_solvers(config, self.freq_ghz, self.dus)
@@ -445,7 +446,7 @@ class SignalModel:
         With ``ifg.simulate``: noise on the IFG samples, drawn when sliced
         (:class:`fossil_sim.noise.SampleNoise`).
         """
-        if not self.config.noise.enabled:
+        if not self.config.instrument.detectors.noise:
             return None
         in_recycling = table["ring_id"] == -1
         if self.config.ifg.simulate:
@@ -558,7 +559,7 @@ class SignalModel:
             if sky_windows.strides[1] == 0
             else ~(port1_on_sky | port2_on_sky)
         )
-        m = self.config.noise.modulation_efficiency
+        m = self.config.instrument.fts.modulation_efficiency
         result = {}
         for du in self.dus:
             ifgs = du_interferograms(
@@ -598,7 +599,7 @@ class SignalModel:
         sky_sign = port1_on_sky.astype(float) - port2_on_sky
         sky_ports = port1_on_sky.astype(float) + port2_on_sky
         window = self.static_window(table, circles)
-        m = self.config.noise.modulation_efficiency
+        m = self.config.instrument.fts.modulation_efficiency
         result = {}
         for du in self.dus:
             ifgs = du_interferograms_low_rank(
@@ -750,7 +751,7 @@ def _run_simulation(
     total_cycles = num_cycles(config) if num_of_cycles is None else num_of_cycles
     rank, size = (0, 1) if comm is None else (comm.rank, comm.size)
     orbit = L2Orbit(
-        config.orbit,
+        config.spacecraft.orbit,
         config.simulation.mission_start_time,
         total_cycles * config.timeline.cycle_duration_s,
     )
@@ -769,7 +770,7 @@ def _run_simulation(
                 model.solvers,
                 gain=model.calibration.gain,
             )
-            if config.noise.enabled
+            if config.instrument.detectors.noise
             else None,
         )
         if spectral
@@ -868,11 +869,11 @@ def _load_static_sky(config: Config, comm) -> StaticSky:
     args = (
         config.static_sky,
         sky_frequency_grid_ghz(config),
-        config.instrument.beam_fwhm_deg,
+        config.instrument.optics.beam_fwhm_deg,
     )
     kwargs = {
         "nthreads": config.simulation.resolved_nthreads,
-        "beam_shape": config.instrument.beam_shape,
+        "beam_shape": config.instrument.optics.beam_shape,
     }
     if comm is None:
         return StaticSky(*args, **kwargs)

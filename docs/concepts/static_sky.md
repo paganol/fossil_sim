@@ -21,7 +21,7 @@ consistent with the Isotropic backgrounds):
    backgrounds; Galactic models keep their physical monopole and dipole;
    `dip*` and `co*` are rejected by the configuration;
 4. the beam is applied, $a_{\ell m} \to b_\ell\, a_{\ell m}$, with $b_\ell$
-   of `instrument.beam_shape` ({func}`fossil_sim.beam.beam_window`): the
+   of `instrument.optics.beam_shape` ({func}`fossil_sim.beam.beam_window`): the
    Gaussian of FWHM `beam_fwhm_deg`, or the top-hat (uniform within
    $\alpha$ = `beam_fwhm_deg` / 2), $b_\ell = [P_{\ell-1}(\cos\alpha) -
    P_{\ell+1}(\cos\alpha)] / [(2\ell+1)(1-\cos\alpha)]$. The top-hat window
