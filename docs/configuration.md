@@ -39,8 +39,7 @@ In code, {meth}`fossil_sim.config.Config.updated` returns a validated copy with
 some values changed, given as nested dicts like the file:
 
 ```python
-cfg = config.updated(ifg={"simulate": True},
-                     instrument={"detectors": {"noise": False}})
+cfg = config.updated(ifg={"simulate": True}, instrument={"detectors": {"noise": False}})
 ```
 
 ## Baseline

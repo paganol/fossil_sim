@@ -461,9 +461,9 @@ class Config:
         )
 
     def updated(self, **changes) -> "Config":
-        """Copy with some values changed, given as nested dicts like the file::
+        """Copy with some values changed, given as nested dicts like the file.
 
-            cfg.updated(ifg={"simulate": True}, instrument={"detectors": {"noise": False}})
+        For example ``cfg.updated(instrument={"detectors": {"noise": False}})``.
         """
         return _updated(self, changes)
 
