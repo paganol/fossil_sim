@@ -55,6 +55,7 @@ only for validation). See the
 ```sh
 uv run python examples/hitmaps.py         # hit maps + report in output/hitmaps
 uv run python examples/spectral_maps.py   # 6-month spectral maps + report in output/spectral_maps
+uv run python examples/dynamic_range.py   # peak-to-peak optical power + report in output/dynamic_range
 ```
 
 ## Notebooks and examples

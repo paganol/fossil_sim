@@ -31,3 +31,15 @@ that checks the noise maps against the variance maps:
 ```sh
 uv run python examples/spectral_maps.py [config.toml] [output_dir] [days]
 ```
+
+## Dynamic range and report
+
+`examples/dynamic_range.py` evaluates one Scan per Ring (default 365 days) and
+writes a figure and a markdown report with the peak-to-peak optical power
+absorbed by an LF and an HF detector unit, per Scan circle and over the full
+sky, compared with the noise per IFG sample. Planets are not in the simulated
+sky; Jupiter and Mars are estimated separately:
+
+```sh
+uv run python examples/dynamic_range.py [config.toml] [output_dir] [days]
+```
