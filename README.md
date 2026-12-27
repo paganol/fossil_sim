@@ -63,6 +63,7 @@ uv run python examples/dynamic_range.py   # peak-to-peak optical power + report 
 - [Scanning](notebooks/fossil_sim_scanning.ipynb)
 - [Interferogram](notebooks/fossil_sim_interferogram.ipynb)
 - [Spectral maps](notebooks/fossil_sim_spectral_maps.ipynb)
+- [Dynamic range](notebooks/fossil_sim_dynamic_range.ipynb)
 
 Re-execute them with `uv run python scripts/build_notebooks.py`.
 

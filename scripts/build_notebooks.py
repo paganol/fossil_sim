@@ -426,10 +426,183 @@ print(f"rms of the residual: {np.std(residual_jy_sr[seen]):.1f} Jy/sr; "
       f"median noise per pixel: {np.median(noise_jy_sr[seen]):.0f} Jy/sr")"""),
 ]
 
+dynamic_range = [
+    md("""# Dynamic range: optical power along the brightest Ring
+
+How much does the optical power on a detector unit (DU) change within one
+Scan? This notebook follows the Ring that passes closest to the Galactic
+centre, the brightest direction of the simulated sky, and so the worst case.
+`examples/dynamic_range.py` computes the same peak-to-peak values for every
+Ring of a year.
+
+With Port 1 on the sky and Port 2 on the BBIR (Mode B10), the power absorbed by
+a DU at optical path difference $x$ is
+
+$$P_\\pm(x) = m\\,\\alpha\\,f_\\mathrm{opt}\\,A\\Omega \\int w(\\nu)\\,
+[I_\\mathrm{sky} + I_\\mathrm{BBIR} \\pm (I_\\mathrm{sky} - I_\\mathrm{BBIR})\\cos(2\\pi\\nu x/c)]\\,d\\nu ,$$
+
+with + for the L output and − for the R output (swapped in Mode B01, so every
+DU meets both cases). At zero path difference (ZPD) the + output sees only the
+sky, $2 I_\\mathrm{sky}$, and the − output only the BBIR.
+
+Powers are per DU: one band at one output, both polarisations, the whole
+telescope étendue. The instrument is ideal, without noise, and the sky is
+constant during each IFG. Planets are not in the simulated sky."""),
+    code("""from pathlib import Path
+
+import healpy as hp
+import matplotlib.pyplot as plt
+import numpy as np
+
+from fossil_sim.config import load_config
+from fossil_sim.constants import C_LIGHT_M_S, MJY_SR_IN_SI
+from fossil_sim.ifg import opd_samples_m
+from fossil_sim.input_sky import StaticSky
+from fossil_sim.instrument import detector_units, du_transmission, etendue_m2_sr, frequency_grid_ghz
+from fossil_sim.noise import du_nep_w_sqrt_hz
+from fossil_sim.orbit import L2Orbit
+from fossil_sim.scanning import ring_spin_axes
+from fossil_sim.simulation import SignalModel, build_ifg_table
+from fossil_sim.spectra import blackbody_mjy_sr
+
+config = load_config(Path.cwd().parent / "configs" / "baseline.toml")
+inst, tl = config.instrument, config.timeline
+freq_ghz = frequency_grid_ghz(inst.spectral)
+step_ghz = inst.spectral.freq_step_ghz
+efficiency = inst.fts.modulation_efficiency * inst.detectors.absorptivity * inst.optics.efficiency
+dus = {"LF": detector_units(inst.spectral)[0], "HF": detector_units(inst.spectral)[1]}
+
+# Weights w such that spectrum [MJy/sr] @ w = absorbed power [pW]; the
+# transmission is averaged over each bin (band edges can fall inside a bin)
+fine_ghz = freq_ghz[:, None] + ((np.arange(30) + 0.5) / 30 - 0.5) * step_ghz
+to_pw_ghz = efficiency * etendue_m2_sr(inst.optics) * MJY_SR_IN_SI * 1e9 * 1e12
+weights = {
+    band: to_pw_ghz * step_ghz * du_transmission(config, du)(fine_ghz.ravel()).reshape(fine_ghz.shape).mean(axis=1)
+    for band, du in dus.items()
+}
+bbir = blackbody_mjy_sr(freq_ghz, inst.bbir.setpoints_k[0])
+print(f"AΩ = {etendue_m2_sr(inst.optics) * 1e4:.2f} cm² sr, m α f_opt = {efficiency:g}, "
+      f"BBIR at {inst.bbir.setpoints_k[0]} K")
+for band, w in weights.items():
+    print(f"{band}: BBIR {bbir @ w:.2f} pW")"""),
+    md("""## The Ring closest to the Galactic centre
+
+The boresight circle of a Ring passes at $|\\beta - \\angle(\\mathrm{axis}, \\mathrm{GC})|$
+from the Galactic centre, with $\\beta$ the spin–boresight angle. We take the
+smallest distance over one year and evaluate the first Scan of that Ring."""),
+    code("""orbit = L2Orbit(config.spacecraft.orbit, config.simulation.mission_start_time, 366 * 86400)
+centre = np.array(hp.Rotator(coord=["G", "E"])([1.0, 0.0, 0.0]))
+axes_year = np.array([ring_spin_axes(config, orbit, c) for c in range(int(365 * 86400 / tl.cycle_duration_s))])
+angle_deg = np.rad2deg(np.arccos(axes_year @ centre))
+distance_deg = np.abs(angle_deg - config.spacecraft.attitude.spin_boresight_angle_deg)
+cycle, ring = np.unravel_index(np.argmin(distance_deg), distance_deg.shape)
+
+table = build_ifg_table(config, orbit, cycle)
+table = table[np.flatnonzero(table["ring_in_cycle"] == ring)[: tl.ifgs_per_scan]]
+static = StaticSky(config.static_sky, freq_ghz, inst.optics.beam_fwhm_deg, beam_shape=inst.optics.beam_shape)
+model = SignalModel(config, orbit, static)
+isotropic = model.sky_mjy_sr(table, include_static=False)
+with_static = model.sky_mjy_sr(table)
+zodi = model.zodi_for_cycle(cycle, table)
+sky = with_static + zodi
+print(f"Cycle {cycle}, Ring {ring}, day {table['time_mid_s'][0] / 86400:.0f}: "
+      f"{distance_deg[cycle, ring]:.2f}° from the Galactic centre")
+
+i1010 = np.argmin(np.abs(freq_ghz - 1010))
+vectors = np.array(hp.pix2vec(64, np.arange(hp.nside2npix(64)))).T
+theta, phi = hp.vec2ang(table["boresight"])
+fig = plt.figure(figsize=(9, 5))
+hp.mollview(static.sample(vectors)[:, i1010], coord=["E", "G"], norm="hist", unit="MJy/sr", fig=fig,
+            title=f"Static sky at {freq_ghz[i1010]:.0f} GHz (Galactic coordinates) and the Ring")
+hp.projplot(theta, phi, "r-", lw=1.5, coord="E")"""),
+    md("""## Mean level along the Scan
+
+The unmodulated power from the sky Port, split into its components. In the LF
+band the CMB monopole dominates, with the kinematic dipole and the Galaxy on
+top; in the HF band the thermal dust of the Galactic plane dominates."""),
+    code("""ifg = np.arange(tl.ifgs_per_scan)
+monopole = blackbody_mjy_sr(freq_ghz, config.sky.t_cmb_k)
+fig, axes = plt.subplots(2, 2, figsize=(12, 6.5), sharex=True, layout="constrained")
+for col, (band, w) in enumerate(weights.items()):
+    axes[0, col].plot(ifg, sky @ w, "k")
+    axes[0, col].set(title=f"{band}: sky, mean level", ylabel="power [pW]")
+    for label, part in (("Static sky (Galaxy, CMB anisotropies)", with_static - isotropic),
+                        ("dipole, CIB, distortions", isotropic - monopole), ("zodiacal light", zodi)):
+        axes[1, col].plot(ifg, part @ w, label=label)
+    axes[1, col].set(title=f"{band}: components, CMB monopole ({monopole @ w:.1f} pW) removed",
+                     xlabel="IFG index in Scan", ylabel="power [pW]")
+    axes[1, col].legend(fontsize=8)
+axes[0, 1].set_yscale("log")
+axes[1, 1].set(yscale="log", ylim=(1e-2, None))"""),
+    md("""## Interferograms at the brightest and faintest IFG
+
+Both outputs around ZPD, for the IFGs with the highest and lowest HF power. The
++ output peaks at twice the sky level; the − output carries the same modulation
+with opposite sign. Far from ZPD both settle at the mean level. When the sky
+is close to the BBIR temperature the modulation almost vanishes: what remains
+at the faintest IFG is mostly the CIB and dust in the HF band."""),
+    code("""opd_m = np.append(opd_samples_m(inst), 0.0)  # the samples straddle ZPD: add the exact peak
+order = np.argsort(opd_m)
+cosine = np.cos(2 * np.pi * np.outer(freq_ghz * 1e9, opd_m) / C_LIGHT_M_S)
+power = {}
+for band, w in weights.items():
+    mean, modulated = ((sky + bbir) @ w)[:, None], ((sky - bbir) * w) @ cosine
+    power[band] = {"+": mean + modulated, "−": mean - modulated}
+
+hf_level = sky @ weights["HF"]
+picks = {"brightest": hf_level.argmax(), "faintest": hf_level.argmin()}
+fig, axes = plt.subplots(2, 2, figsize=(12, 6.5), sharex=True, layout="constrained")
+for row, band in enumerate(power):
+    for col, (label, k) in enumerate(picks.items()):
+        for sign, samples in power[band].items():
+            axes[row, col].plot(1e3 * opd_m[order], samples[k, order], lw=1, label=f"{sign} output")
+        axes[row, col].set(title=f"{band}, {label} IFG", ylabel="power [pW]", xlim=(-3, 3))
+        axes[row, col].legend(fontsize=8)
+for ax in axes[1]:
+    ax.set_xlabel("OPD [mm]")"""),
+    md("""## Peak-to-peak over the Scan
+
+Range of the samples of each IFG along the Scan (+ output), and the
+peak-to-peak over the whole Scan, compared with the photon noise per IFG sample,
+NEP / √(2 δt). The noise is the baseline one, for the loading of the
+isotropic sky: on the Galactic plane the photon noise is higher. The number of
+bits is log₂(peak-to-peak / noise), without margin."""),
+    code("""fig, axes = plt.subplots(1, 2, figsize=(12, 3.8), layout="constrained")
+for ax, band in zip(axes, power):
+    samples = power[band]["+"]
+    ax.fill_between(ifg, samples.min(axis=1), samples.max(axis=1), alpha=0.4, label="range of the IFG samples")
+    ax.plot(ifg, (sky + bbir) @ weights[band], "k", lw=0.8, label="mean level, sky + BBIR")
+    ax.set(title=f"{band}, + output", xlabel="IFG index in Scan", ylabel="power [pW]")
+    ax.legend(fontsize=8)
+axes[1].set_yscale("log")
+
+sample_s = inst.fts.ifg_duration_s / inst.fts.samples_per_ifg
+print(f"{'band':<6}{'output':<8}{'min [pW]':>10}{'max [pW]':>10}{'p-p [pW]':>10}{'σ [pW]':>10}{'bits':>7}")
+for band, outputs in power.items():
+    sigma_pw = du_nep_w_sqrt_hz(config, dus[band]) / np.sqrt(2 * sample_s) * 1e12
+    for sign, samples in outputs.items():
+        ptp = np.ptp(samples)
+        print(f"{band:<6}{sign:<8}{samples.min():>10.2f}{samples.max():>10.2f}{ptp:>10.2f}"
+              f"{sigma_pw:>10.4f}{np.log2(ptp / sigma_pw):>7.1f}")"""),
+    md("""## Reading these numbers
+
+- **Scaling**: powers are proportional to the étendue, the optical efficiency
+  (1 in the baseline: no losses) and the absorptivity, all provisional.
+- **Detector arrays**: if a DU is an array, a detector receiving a fraction $f$
+  of the power has $f$ times the signal and about $\\sqrt{f}$ times the photon
+  noise, so its signal-to-noise range is $\\sqrt{f}$ times smaller.
+- **Sampling**: the noise per sample grows as the square root of the sampling
+  rate, so faster sampling needs fewer bits per sample.
+- **HF maximum**: most of it comes from dust above 1 THz, where the sky model is
+  extrapolated.
+- **BBIR**: another set point shifts the mean level, which matters most in LF."""),
+]
+
 for name, cells in (
     ("fossil_sim_scanning.ipynb", scanning),
     ("fossil_sim_interferogram.ipynb", ifg),
     ("fossil_sim_spectral_maps.ipynb", spectral),
+    ("fossil_sim_dynamic_range.ipynb", dynamic_range),
 ):
     nb = nbformat.v4.new_notebook(cells=cells)
     nb.metadata["kernelspec"] = {
