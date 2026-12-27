@@ -8,6 +8,11 @@ tagged releases.
 
 Changes on `main` that are not in a release yet.
 
+- New example `examples/dynamic_range.py`: peak-to-peak optical power absorbed
+  by the LF and HF detector units, per Scan circle and over the full sky, with
+  the noise per IFG sample and an estimate for Jupiter and Mars. The new
+  notebook `fossil_sim_dynamic_range.ipynb` follows the brightest Ring.
+
 ## 0.2.0 (2026-12-16)
 
 - New layout of the configuration file, grouping what the mission does, what
